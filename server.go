@@ -36,6 +36,7 @@ type Server struct {
 	connPool        sync.Pool
 	fileServer      http.Handler
 	Cache           CacheStore
+	ownedCache      *HybridCache
 	srv             *http.Server
 	router          *Router
 	notFoundHandler http.HandlerFunc
@@ -60,6 +61,9 @@ type Server struct {
 	web             *WebApp
 	cpuQuota        float64
 	cpuQuotaDefined bool
+
+	shedderOnce      sync.Once
+	shedderSemaphore chan struct{}
 }
 
 func NewServer(addr string) *Server {
@@ -437,12 +441,9 @@ func (s *Server) newConnStateCallback(cfg Config) func(net.Conn, http.ConnState)
 		switch cs {
 		case http.StateNew:
 			current := atomic.AddInt64(&activeConns, 1)
-			atomic.StoreInt64(&s.stats.ActiveConnections, current)
+			atomic.AddInt64(&s.stats.ActiveConnections, 1)
 
 			if current > cfg.MaxConnections {
-				atomic.AddInt64(&activeConns, -1)
-				atomic.StoreInt64(&s.stats.ActiveConnections, atomic.LoadInt64(&activeConns))
-
 				if current%100 == 0 {
 					s.Logger.Printf("connection limit reached: %d/%d", current, cfg.MaxConnections)
 				}
@@ -469,7 +470,7 @@ func (s *Server) newConnStateCallback(cfg Config) func(net.Conn, http.ConnState)
 
 		case http.StateHijacked, http.StateClosed:
 			atomic.AddInt64(&activeConns, -1)
-			atomic.StoreInt64(&s.stats.ActiveConnections, atomic.LoadInt64(&activeConns))
+			atomic.AddInt64(&s.stats.ActiveConnections, -1)
 		}
 	}
 }

@@ -27,7 +27,6 @@ func (s *Server) Defaults() {
 	} else {
 		s.Use(s.ProdAccessLogger)
 	}
-	s.Use(s.MetricsMiddleware)
 	s.Use(s.LoadSheddingMiddleware)
 	s.Use(s.RecoveryMiddleware(s.errorHandler))
 	s.Use(s.WithRateLimiter(s.Config.RateLimiteSize, s.Config.RateLimiteRate, s.Config.RateLimiteWindow))

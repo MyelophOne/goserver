@@ -45,7 +45,6 @@ func finalizeTrustedHTML(document []byte, nonce string) []byte {
 		var name []byte
 		var more bool
 		if kind == htmlscan.StartTagToken || kind == htmlscan.SelfClosingTagToken || kind == htmlscan.EndTagToken {
-			// TagName copies the token; ordinary lowercase tags can use its raw bytes.
 			start := 1
 			if kind == htmlscan.EndTagToken {
 				start++
@@ -148,7 +147,6 @@ func finalizeTrustedHTML(document []byte, nonce string) []byte {
 	}
 }
 
-// Preserve inline word separators while omitting document and block indentation.
 func htmlBlockBoundary(tag atom.Atom) bool {
 	switch tag {
 	case atom.Html, atom.Head, atom.Body, atom.Meta, atom.Link, atom.Title, atom.Script, atom.Style,

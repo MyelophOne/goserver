@@ -153,20 +153,19 @@ s.Run()
 `Defaults()` installs, in order:
 
 1. request ID;
-2. development or production request logging;
-3. slow-request metrics logging;
-4. load shedding;
-5. panic recovery;
-6. rate limiting;
-7. favicon and static asset handling;
-8. API-prefix handling;
-9. canonical redirects;
-10. outdated-client and malicious-request filters;
-11. blocked-path and URL sanitization filters;
-12. CSRF protection and security headers;
-13. handler timeout and body-size limit;
-14. bot/AI detection;
-15. Idempotency is opt-in on authenticated routes (see below).
+2. development or production request logging, including slow requests;
+3. load shedding;
+4. panic recovery;
+5. rate limiting;
+6. favicon and static asset handling;
+7. API-prefix handling;
+8. canonical redirects;
+9. outdated-client and malicious-request filters;
+10. blocked-path and URL sanitization filters;
+11. CSRF protection and security headers;
+12. handler timeout and body-size limit;
+13. bot/AI detection;
+14. Idempotency is opt-in on authenticated routes (see below).
 
 It also registers `/robots.txt` and, when metrics are enabled, protected pprof routes. `Run()` adds `/healthz`, `/metricz`, server context, optional gzip, and another configured rate-limiter layer before starting the listener.
 
@@ -644,8 +643,8 @@ Every middleware uses the standard shape `func(http.Handler) http.Handler`. Buil
 | Middleware                                | Purpose                                                                          |
 | ----------------------------------------- | -------------------------------------------------------------------------------- |
 | `RequestIDMiddleware`                     | Generates an xid and exposes it through `X-Request-ID` and `GetRequestID`.       |
-| `LogRequest` / `ProdAccessLogger`         | Development memory-delta log or production status/access log.                    |
-| `MetricsMiddleware`                       | Logs handlers slower than 100 ms.                                                |
+| `LogRequest` / `ProdAccessLogger`         | Configurable access logs: all requests in development; slow requests and 4xx/5xx in production. |
+| `MetricsMiddleware`                       | Optional standalone slow-request logger using `SLOW_REQUEST_THRESHOLD`; already covered by access logging in `Defaults()`. |
 | `LoadSheddingMiddleware`                  | Rejects above `CONCURRENCY_LIMIT` with 503 and `Retry-After`.                    |
 | `RecoveryMiddleware`                      | Recovers panics, calls error hooks, and renders a 500 response.                  |
 | `WithRateLimiter` / `RateLimitMiddleware` | Per-IP fixed-window LRU limiter with standard response headers.                  |
@@ -667,6 +666,10 @@ Every middleware uses the standard shape `func(http.Handler) http.Handler`. Buil
 | `ServerContextMiddleware`                 | Makes the server available through `GetServer` / `MustGetServer`.                |
 | `CacheControlMiddleware`                  | Sets a fixed `Cache-Control` value.                                              |
 | `ResponseHeader`                          | Sets a fixed response header before the endpoint handler runs.                   |
+
+Access logs classify successful responses and redirects as `info`, 4xx responses and slow requests as `warn`, and 5xx responses as `error`. `Defaults()` selects `LogRequest` in development (all requests) and `ProdAccessLogger` in production (slow requests and errors). This includes operational and asset paths: their failures are not silently excluded. Set `ACCESS_LOG_LEVEL=info` to restore full production access logging, `error` for 5xx only, or `off` to disable request logs. `LOG_LEVEL` is an additional global minimum; for example, `LOG_LEVEL=error` also suppresses slow-request warnings. Startup and other application messages retain their existing global level.
+
+Configure `s.Config.AccessLogLevel` and `s.Config.SlowRequestThreshold` before constructing middleware, or use the corresponding environment variables. `Defaults()` emits one access-log entry per selected request; do not additionally install `MetricsMiddleware` unless a second, standalone slow-request log is intended. Long-lived SSE/NDJSON responses are not considered slow, but their error statuses are still logged.
 
 Example rewrite and endpoint-specific caching:
 
@@ -808,8 +811,13 @@ err = goserver.ValidateWSToken(wsToken, secret)
 ### In-memory and disk cache
 
 ```go
-cache := goserver.NewCache(10_000, "./tmp/cache") // empty path disables disk cache
-s.Cache = cache
+cache, err := s.NewCache(goserver.CacheOptions{
+    MemorySize: 10_000,
+    DataDir:    "./tmp/cache", // omit for an entirely in-memory cache
+})
+if err != nil {
+    return err
+}
 
 type Product struct {
 	ID   int    `json:"id"`
@@ -824,6 +832,27 @@ product, err := goserver.Fetch(r.Context(), cache, "product:42", 5*time.Minute,
 ```
 
 `Fetch[T]` uses cache-aside semantics and singleflight to collapse concurrent misses. `FetchSWR[T]` returns stale data after expiry and triggers one background refresh per key, even under a concurrent stale-hit burst. Both support structs, strings, and byte slices. For the primary high-load path, pass an empty data directory (`NewCache(size, "")`) so hits remain entirely in process memory. The optional disk layer is useful for restart-tolerant low/medium traffic caches, but a disk write is synchronous with the cache fill and is not intended for a latency-critical hot path.
+
+Background SWR refreshes are capped at 16 per cache by default, with a one-minute context deadline. This also applies to the existing `NewCache` constructor; applications that need more parallel refreshes can opt in below. When all slots are occupied, stale hits return immediately without queuing work; a later hit can retry the refresh. Request context values are preserved while request cancellation is detached. Generators must honor their context deadline and cancellation.
+
+Use the server-owned constructor to configure these limits in an application or `goserver-template`:
+
+```go
+cache, err := s.NewCache(goserver.CacheOptions{
+    MemorySize:        10_000,
+    MaxRevalidations:  goserver.GetEnvInt("CACHE_MAX_REVALIDATIONS", 16),
+    RevalidateTimeout: goserver.GetEnvDuration("CACHE_REVALIDATE_TIMEOUT", 30*time.Second),
+})
+if err != nil {
+    return err
+}
+```
+
+`s.NewCache` installs `s.Cache` and makes the server its owner. Call it during setup, before `EnableWeb` or serving requests. Graceful shutdown drains request work, cancels and waits for cache refreshes, then runs shutdown hooks that close dependencies such as databases. No manual shutdown registration is needed. Installing another cache on the same server, or installing one after shutdown begins, returns an error. An expired shutdown deadline lets the caller return while safe cleanup continues once outstanding work finishes.
+
+For standalone or shared caches, use `goserver.NewCacheWithOptions` (the same options) or `goserver.NewCache(size, dataDir)`. Assigning a cache directly to `s.Cache` does not transfer ownership: its owner must close it after all consumers drain. Do not share a server-owned cache with independently managed servers.
+
+The environment names in this example are application-defined. Zero options select defaults: 10,000 entries, no disk cache, 16 refreshes, and a one-minute refresh timeout. Negative refresh limits return an error. The entry limit bounds item count, not total bytes; size values appropriately for your workload. `Close()` is idempotent: it cancels refreshes, stops cleanup timers, waits for background work, and releases memory. Use `defer cache.Close()` for a standalone cache. After closure, writes and generated reads return `ErrCacheClosed`; `Get` reports a miss.
 
 Direct `CacheStore` operations are also available:
 
@@ -2091,14 +2120,16 @@ The following table covers the environment variables consumed by the server, exa
 | --------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `HTTP_PORT`                 | `8080` in example app         | Listener port used by `cmd/main.go`.                                                                                              |
 | `APP_ENV`                   | `dev`                         | `dev` enables development behavior; production builds set `prod`.                                                                 |
-| `LOG_LEVEL`                 | `info`                        | Minimum application log level: `debug`, `info`, `warn`, `error`, `fatal`, or `off`.                                               |
+| `LOG_LEVEL`                 | `info`                        | Minimum application log level: `debug`, `info`, `warn`, `error`, `fatal`, or `off`. Also filters access logs.                     |
+| `ACCESS_LOG_LEVEL`          | `auto`                        | Request log minimum: `auto` selects `info` for development and `warn` for production; explicit levels use the same names as `LOG_LEVEL`. |
+| `SLOW_REQUEST_THRESHOLD`    | `100ms`                       | Requests at or above this duration are logged at `warn` with `SLOW`; streaming responses are excluded from slow classification. Non-positive values use 100ms. |
 | `LOG_CLIENT_IP`             | `off`                         | Client IP logging: `off`, `masked` (IPv4 last octet/IPv6 host part hidden), or `full`. Masking is still personal-data processing. |
 | `APP_ERROR_MODE`            | `html`                        | Default error rendering: `html` or `json`.                                                                                        |
 | `API_PREFIX`                | empty                         | External prefix stripped before routing.                                                                                          |
 | `MAX_URL_LENGTH`            | `2048`                        | Maximum URL string length.                                                                                                        |
 | `MAX_HEADERS`               | `100`                         | Maximum distinct request header keys.                                                                                             |
 | `MAX_CONNECTIONS`           | `10000`                       | Active connection limit.                                                                                                          |
-| `CONCURRENCY_LIMIT`         | `100`                         | Concurrent requests admitted by load shedding.                                                                                    |
+| `CONCURRENCY_LIMIT`         | `100`                         | Active handlers per `Server`; set `s.Config.ConcurrencyLimit` before constructing middleware to override.                          |
 | `MAX_BODY_SIZE`             | `1MB`                         | Maximum request body size.                                                                                                        |
 | `MAX_HEADER_BYTES`          | `65536`                       | Header limit on the runtime server.                                                                                               |
 | `MaxHeaderBytes`            | `1MB`                         | Legacy case-sensitive setting read by the initial internal server object; prefer `MAX_HEADER_BYTES` for the active listener.      |

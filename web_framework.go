@@ -5004,9 +5004,6 @@ func writeSSRDocument(w http.ResponseWriter, r *http.Request, status int, body [
 	if publicStatic {
 		w.Header().Set("Cache-Control", appendNoTransform(w.Header().Get("Cache-Control")))
 	} else {
-		// Every hydrated document contains owner-bound runtime state. Keeping streamed
-		// documents out of all caches prevents an intermediary from replaying it to
-		// another visitor, independently of the route render-cache policy.
 		w.Header().Set("Cache-Control", "private, no-store, no-transform")
 	}
 

@@ -7,6 +7,10 @@
 		local('Android Emoji');
 }
 
+:root {
+	interpolate-size: allow-keywords;
+}
+
 body {
 	background-color: var(--ui-bg);
 	color: var(--ui-text);

@@ -117,87 +117,72 @@ func logMessageLevel(message []byte) LogLevel {
 	}
 }
 
-type statusRecorder struct {
-	http.ResponseWriter
-	status int
-	size   int
-}
-
 var recorderPool = sync.Pool{
 	New: func() any {
-		return &statusRecorder{}
+		return &statusWriter{}
 	},
 }
 
-func acquireStatusRecorder(w http.ResponseWriter) *statusRecorder {
-	r := recorderPool.Get().(*statusRecorder)
+func acquireStatusRecorder(w http.ResponseWriter) *statusWriter {
+	r := recorderPool.Get().(*statusWriter)
 	r.ResponseWriter = w
 	r.status = http.StatusOK
-	r.size = 0
+	r.wroteHeader = false
 	return r
 }
 
-func releaseStatusRecorder(r *statusRecorder) {
+func releaseStatusRecorder(r *statusWriter) {
 	if r != nil {
 		r.ResponseWriter = nil
 		recorderPool.Put(r)
 	}
 }
 
-func (r *statusRecorder) WriteHeader(status int) {
-	r.status = status
-	r.ResponseWriter.WriteHeader(status)
-}
-
-func (r *statusRecorder) Write(b []byte) (int, error) {
-	size, err := r.ResponseWriter.Write(b)
-	r.size += size
-	return size, err
-}
-
-func (r *statusRecorder) Flush() {
-	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
-		flusher.Flush()
-	}
-}
-
-func (r *statusRecorder) Unwrap() http.ResponseWriter {
-	return r.ResponseWriter
-}
-
 func (s *Server) LogRequest(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/.well-known/") || strings.HasPrefix(r.URL.Path, "/healthz") ||
-			r.URL.Path == "/favicon.ico" {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		start := time.Now()
-		recorder := newStatusWriter(w)
-		next.ServeHTTP(recorder, r)
-
-		reqID := GetRequestID(r.Context())
-
-		s.Logger.Printf("[%v] %s %d %s - %v",
-			reqID,
-			r.Method,
-			recorder.status,
-			r.URL.Path,
-			time.Since(start),
-		)
-	})
+	return s.accessLogger(next, false)
 }
 
 func (s *Server) ProdAccessLogger(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/.well-known/") ||
-			strings.HasPrefix(r.URL.Path, "/healthz") ||
-			r.URL.Path == "/favicon.ico" {
-			next.ServeHTTP(w, r)
-			return
-		}
+	return s.accessLogger(next, true)
+}
 
+func (s *Server) accessLogMinimum(production bool) LogLevel {
+	value := strings.ToLower(strings.TrimSpace(s.Config.AccessLogLevel))
+	minimum := ParseLogLevel(value)
+	if (value == "" || value == "auto") && production {
+		minimum = LogWarn
+	}
+	if global := ParseLogLevel(s.Config.LogLevel); global > minimum {
+		minimum = global
+	}
+	return minimum
+}
+
+func (s *Server) slowRequestThreshold() time.Duration {
+	if s.Config.SlowRequestThreshold > 0 {
+		return s.Config.SlowRequestThreshold
+	}
+	return 100 * time.Millisecond
+}
+
+func requestLogLevel(status int, slow bool) LogLevel {
+	switch {
+	case status >= 500:
+		return LogError
+	case status >= 400 || slow:
+		return LogWarn
+	default:
+		return LogInfo
+	}
+}
+
+func (s *Server) accessLogger(next http.Handler, production bool) http.Handler {
+	minimum := s.accessLogMinimum(production)
+	if minimum > LogError {
+		return next
+	}
+	threshold := s.slowRequestThreshold()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 
 		recorder := acquireStatusRecorder(w)
@@ -206,8 +191,21 @@ func (s *Server) ProdAccessLogger(next http.Handler) http.Handler {
 		next.ServeHTTP(recorder, r)
 
 		duration := time.Since(start)
+		slow := duration >= threshold && !isStreamResponse(recorder)
+		level := requestLogLevel(recorder.status, slow)
+		if level < minimum {
+			return
+		}
 
 		reqID := GetRequestID(r.Context())
+		label := strings.ToUpper(level.String())
+		if slow {
+			label += ": SLOW"
+		}
+		if !production {
+			s.Logger.Printf("%s: [%s] %s %d %s - %v", label, reqID, r.Method, recorder.status, r.URL.Path, duration)
+			return
+		}
 
 		statusText := http.StatusText(recorder.status)
 		logMessage := fmt.Sprintf("[%s] | %d %s | %v | %s %s",
@@ -217,14 +215,7 @@ func (s *Server) ProdAccessLogger(next http.Handler) http.Handler {
 				reqID, recorder.status, statusText, duration, formatLogClient(GetRealIP(r), mode), r.Method, r.URL.Path)
 		}
 
-		switch {
-		case recorder.status >= 500:
-			s.Logger.Printf("ERROR: %s", logMessage)
-		case recorder.status >= 400:
-			s.Logger.Printf("WARN:  %s", logMessage)
-		default:
-			s.Logger.Printf("INFO:  %s", logMessage)
-		}
+		s.Logger.Printf("%s: %s", label, logMessage)
 	})
 }
 

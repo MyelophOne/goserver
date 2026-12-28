@@ -85,6 +85,10 @@ func isStreamResponse(w http.ResponseWriter) bool {
 }
 
 func (s *Server) MetricsMiddleware(next http.Handler) http.Handler {
+	if s.accessLogMinimum(!IsDev()) > LogWarn {
+		return next
+	}
+	threshold := s.slowRequestThreshold()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 
@@ -100,8 +104,8 @@ func (s *Server) MetricsMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		if duration > 100*time.Millisecond {
-			s.Logger.Printf("[%v] Slow request: %s %s took %v", reqID, r.Method, r.URL.Path, duration)
+		if duration >= threshold {
+			s.Logger.Printf("WARN: [%v] Slow request: %s %s took %v", reqID, r.Method, r.URL.Path, duration)
 		}
 	})
 }

@@ -2,6 +2,7 @@ package goserver
 
 import (
 	"context"
+	"errors"
 	"net/http"
 )
 
@@ -24,6 +25,7 @@ func (s *Server) isStopping() bool {
 func (s *Server) shutdown(ctx context.Context, srv *http.Server, closeDependencies func()) error {
 	s.workMu.Lock()
 	s.stopping = true
+	ownedCache := s.ownedCache
 	s.workMu.Unlock()
 	done := make(chan error, 1)
 	go func() {
@@ -40,6 +42,9 @@ func (s *Server) shutdown(ctx context.Context, srv *http.Server, closeDependenci
 		}
 		<-cronDone
 		s.backgroundWg.Wait()
+		if ownedCache != nil {
+			err = errors.Join(err, ownedCache.Close())
+		}
 		closeDependencies()
 		done <- err
 	}()

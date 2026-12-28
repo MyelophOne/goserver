@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"sync"
 	"sync/atomic"
 )
 
@@ -21,18 +20,13 @@ func (l *workLease) done() {
 	}
 }
 
-var (
-	shedderSemaphore chan struct{}
-	shedderOnce      sync.Once
-)
-
 func (s *Server) LoadSheddingMiddleware(next http.Handler) http.Handler {
-	shedderOnce.Do(func() {
-		limit := s.Config.maxConcurrent
+	s.shedderOnce.Do(func() {
+		limit := s.Config.ConcurrencyLimit
 		if limit <= 0 {
 			limit = 1000
 		}
-		shedderSemaphore = make(chan struct{}, limit)
+		s.shedderSemaphore = make(chan struct{}, limit)
 	})
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,8 +36,8 @@ func (s *Server) LoadSheddingMiddleware(next http.Handler) http.Handler {
 		}
 
 		select {
-		case shedderSemaphore <- struct{}{}:
-			lease := &workLease{release: func() { <-shedderSemaphore }}
+		case s.shedderSemaphore <- struct{}{}:
+			lease := &workLease{release: func() { <-s.shedderSemaphore }}
 			lease.refs.Store(1)
 			defer lease.done()
 			r = r.WithContext(context.WithValue(r.Context(), workLeaseKey{}, lease))
@@ -54,7 +48,7 @@ func (s *Server) LoadSheddingMiddleware(next http.Handler) http.Handler {
 			reqID := GetRequestID(r.Context())
 
 			s.Logger.Printf("[%s] LOAD SHEDDING: Rejecting request %s %s (Max %d concurrent connections reached)",
-				reqID, r.Method, r.URL.Path, cap(shedderSemaphore))
+				reqID, r.Method, r.URL.Path, cap(s.shedderSemaphore))
 
 			w.Header().Set("Retry-After", "5")
 			w.Header().Set("X-RateLimit-Error", "Server Overload")

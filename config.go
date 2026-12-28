@@ -52,7 +52,6 @@ type Config struct {
 	ShutdownTimeout          time.Duration
 	PingTimeout              time.Duration
 	WriteByteTimeout         time.Duration
-	maxConcurrent            int
 	MaxBodySize              int64
 	RateLimiteSize           int
 	RateLimiteRate           int
@@ -63,6 +62,11 @@ type Config struct {
 	RateLimitSkipLocalhost   bool
 	EnableGzip               bool
 	metricsEnabled           bool
+
+	ConcurrencyLimit int
+
+	AccessLogLevel       string
+	SlowRequestThreshold time.Duration
 }
 
 func (s *Server) loadConfig() {
@@ -75,6 +79,8 @@ func (s *Server) loadConfig() {
 	s.Config = Config{
 		LogLevel:                 ParseLogLevel(GetEnv("LOG_LEVEL", "info")).String(),
 		LogClientIP:              ParseClientIPLogMode(GetEnv("LOG_CLIENT_IP", "off")).String(),
+		AccessLogLevel:           GetEnv("ACCESS_LOG_LEVEL", "auto"),
+		SlowRequestThreshold:     GetEnvDuration("SLOW_REQUEST_THRESHOLD", 100*time.Millisecond),
 		APIPrefix:                GetEnv("API_PREFIX", ""),
 		MaxURLLength:             GetEnvInt("MAX_URL_LENGTH", 2048),
 		MaxHeaders:               GetEnvInt("MAX_HEADERS", 100),
@@ -112,7 +118,7 @@ func (s *Server) loadConfig() {
 		I18nDefaultLanguage:      GetEnv("I18N_DEFAULT_LANGUAGE", "en"),
 		I18nLanguages:            configuredLanguages(GetEnv("I18N_LANGUAGES", ""), GetEnv("I18N_DEFAULT_LANGUAGE", "en")),
 		sessionKey:               GetEnv("SESSION_KEY", "DefaultSessionKey_CHANGE_IT!"+hex.EncodeToString(b)),
-		maxConcurrent:            GetEnvInt("CONCURRENCY_LIMIT", 100),
+		ConcurrencyLimit:         GetEnvInt("CONCURRENCY_LIMIT", 100),
 		MaxBodySize:              GetEnvBytes("MAX_BODY_SIZE", 1<<20),
 		TZ:                       GetEnv("TZ", "Europe/Warsaw"),
 		RateLimitSkipLocalhost:   GetEnvBool("RATE_LIMIT_SKIP_LOCALHOST", true),

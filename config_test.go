@@ -61,6 +61,23 @@ func TestLoadConfigReadsMaintenanceMode(t *testing.T) {
 	}
 }
 
+func TestLoadConfigReadsConcurrencyLimit(t *testing.T) {
+	t.Setenv("CONCURRENCY_LIMIT", "7")
+	s := NewServer("")
+	if s.Config.ConcurrencyLimit != 7 {
+		t.Fatalf("concurrency limit=%d, want 7", s.Config.ConcurrencyLimit)
+	}
+}
+
+func TestLoadConfigReadsAccessLogging(t *testing.T) {
+	t.Setenv("ACCESS_LOG_LEVEL", "error")
+	t.Setenv("SLOW_REQUEST_THRESHOLD", "250ms")
+	s := NewServer("")
+	if s.Config.AccessLogLevel != "error" || s.Config.SlowRequestThreshold != 250*time.Millisecond {
+		t.Fatalf("unexpected access logging configuration: %s, %s", s.Config.AccessLogLevel, s.Config.SlowRequestThreshold)
+	}
+}
+
 func TestFormatConfiguredValuesOmitsEmptyWebSettings(t *testing.T) {
 	var cfg logic.RuntimeConfig
 	cfg.Render.DefaultLayout = "default"

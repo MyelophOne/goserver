@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -26,12 +27,28 @@ type CacheStore interface {
 }
 
 type HybridCache struct {
-	group        singleflight.Group
-	memoryCache  *lru.Cache
-	memoryMu     sync.Mutex
-	revalidating sync.Map
-	dataDir      string
+	group          singleflight.Group
+	memoryCache    *lru.Cache
+	memoryMu       sync.Mutex
+	revalidating   sync.Map
+	dataDir        string
+	ctx            context.Context
+	cancel         context.CancelFunc
+	backgroundMu   sync.Mutex
+	backgroundWg   sync.WaitGroup
+	refreshSlots   chan struct{}
+	refreshTimeout time.Duration
 }
+
+// CacheOptions configures a HybridCache. Zero values select the documented defaults.
+type CacheOptions struct {
+	MemorySize        int
+	DataDir           string
+	MaxRevalidations  int
+	RevalidateTimeout time.Duration
+}
+
+var ErrCacheClosed = errors.New("cache closed")
 
 func (c *HybridCache) memoryGet(key string) (any, bool) {
 	c.memoryMu.Lock()
@@ -42,6 +59,9 @@ func (c *HybridCache) memoryGet(key string) (any, bool) {
 func (c *HybridCache) memoryAdd(key string, value cacheItem) {
 	c.memoryMu.Lock()
 	defer c.memoryMu.Unlock()
+	if c.ctx.Err() != nil {
+		return
+	}
 	c.memoryCache.Add(key, value)
 }
 
@@ -57,42 +77,102 @@ func (c *HybridCache) memoryKeys() []interface{} {
 	return c.memoryCache.Keys()
 }
 
-func (c *HybridCache) memoryPeek(key interface{}) (any, bool) {
-	c.memoryMu.Lock()
-	defer c.memoryMu.Unlock()
-	return c.memoryCache.Peek(key)
-}
-
 type cacheItem struct {
 	Value      []byte
 	Expiration int64
 }
 
 func NewCache(memorySize int, dataDir string) *HybridCache {
-	if memorySize <= 0 {
-		memorySize = 10000
-	}
-
-	memCache, err := lru.New(memorySize)
+	c, err := NewCacheWithOptions(CacheOptions{MemorySize: memorySize, DataDir: dataDir})
 	if err != nil {
-		panic(err)
+		log.Fatalf("failed to create cache: %v", err)
+	}
+	return c
+}
+
+func (s *Server) NewCache(options CacheOptions) (*HybridCache, error) {
+	c, err := NewCacheWithOptions(options)
+	if err != nil {
+		return nil, err
+	}
+	s.workMu.Lock()
+	switch {
+	case s.stopping:
+		err = errors.New("cannot install cache: server is shutting down")
+	case s.Cache != nil || s.ownedCache != nil:
+		err = errors.New("cannot install cache: server already has a cache")
+	default:
+		s.Cache = c
+		s.ownedCache = c
+	}
+	s.workMu.Unlock()
+	if err != nil {
+		_ = c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func NewCacheWithOptions(options CacheOptions) (*HybridCache, error) {
+	if options.MemorySize <= 0 {
+		options.MemorySize = 10000
+	}
+	if options.MaxRevalidations < 0 || options.RevalidateTimeout < 0 {
+		return nil, errors.New("cache refresh limits must not be negative")
+	}
+	if options.MaxRevalidations == 0 {
+		options.MaxRevalidations = 16
+	}
+	if options.RevalidateTimeout == 0 {
+		options.RevalidateTimeout = time.Minute
+	}
+	memCache, err := lru.New(options.MemorySize)
+	if err != nil {
+		return nil, err
+	}
+	if options.DataDir != "" {
+		if err := os.MkdirAll(options.DataDir, 0755); err != nil {
+			return nil, fmt.Errorf("create cache directory: %w", err)
+		}
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
 	c := &HybridCache{
-		memoryCache: memCache,
-		dataDir:     dataDir,
+		memoryCache:    memCache,
+		dataDir:        options.DataDir,
+		ctx:            ctx,
+		cancel:         cancel,
+		refreshSlots:   make(chan struct{}, options.MaxRevalidations),
+		refreshTimeout: options.RevalidateTimeout,
 	}
 
+	c.backgroundWg.Add(1)
 	go c.startMemoryCleanupLoop()
 
-	if dataDir != "" {
-		if err := os.MkdirAll(dataDir, 0755); err != nil {
-			log.Fatalf("failed to create cache dir: %v", err)
-		}
+	if options.DataDir != "" {
+		c.backgroundWg.Add(1)
 		go c.startCleanupLoop()
 	}
 
-	return c
+	return c, nil
+}
+
+func (c *HybridCache) Close() error {
+	c.backgroundMu.Lock()
+	c.cancel()
+	c.backgroundMu.Unlock()
+	c.backgroundWg.Wait()
+	c.memoryMu.Lock()
+	c.memoryCache.Purge()
+	c.memoryMu.Unlock()
+	return nil
+}
+
+func (c *HybridCache) operationError(ctx context.Context) error {
+	if c.ctx.Err() != nil {
+		return ErrCacheClosed
+	}
+	return ctx.Err()
 }
 
 func (c *HybridCache) getSafePath(key string) string {
@@ -118,21 +198,40 @@ func (c *HybridCache) save(key string, data []byte, maxAge time.Duration) {
 }
 
 func (c *HybridCache) triggerRevalidate(originalCtx context.Context, key string, maxAge time.Duration, generate func(ctx context.Context) ([]byte, error)) {
+	c.backgroundMu.Lock()
+	defer c.backgroundMu.Unlock()
+	if c.ctx.Err() != nil {
+		return
+	}
 	if _, loaded := c.revalidating.LoadOrStore(key, struct{}{}); loaded {
 		return
 	}
+	select {
+	case c.refreshSlots <- struct{}{}:
+	default:
+		c.revalidating.Delete(key)
+		return
+	}
+	c.backgroundWg.Add(1)
 	go func() {
+		defer c.backgroundWg.Done()
+		defer func() { <-c.refreshSlots }()
 		defer c.revalidating.Delete(key)
-		bgCtx, cancel := context.WithTimeout(context.Background(), 1*time.Minute)
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(originalCtx), c.refreshTimeout)
 		defer cancel()
+		stop := context.AfterFunc(c.ctx, cancel)
+		defer stop()
 
 		_, _, _ = c.group.Do(key, func() (any, error) {
+			if err := bgCtx.Err(); err != nil {
+				return nil, err
+			}
 			newData, err := generate(bgCtx)
 			if err != nil {
 				log.Printf("[SWR Cache] Background update failed for '%s': %v", key, err)
 				return nil, err
 			}
-			if len(newData) > 0 {
+			if len(newData) > 0 && bgCtx.Err() == nil {
 				c.save(key, newData, maxAge)
 			}
 			return nil, nil
@@ -141,6 +240,9 @@ func (c *HybridCache) triggerRevalidate(originalCtx context.Context, key string,
 }
 
 func (c *HybridCache) GetOrSetSWR(ctx context.Context, key string, maxAge time.Duration, generate func(ctx context.Context) ([]byte, error)) ([]byte, error) {
+	if err := c.operationError(ctx); err != nil {
+		return nil, err
+	}
 	now := time.Now().UnixNano()
 
 	if val, found := c.memoryGet(key); found {
@@ -195,6 +297,9 @@ func (c *HybridCache) GetOrSetSWR(ctx context.Context, key string, maxAge time.D
 }
 
 func (c *HybridCache) GetOrSet(ctx context.Context, key string, maxAge time.Duration, generate func(ctx context.Context) ([]byte, error)) ([]byte, error) {
+	if err := c.operationError(ctx); err != nil {
+		return nil, err
+	}
 	now := time.Now().UnixNano()
 
 	if val, found := c.memoryGet(key); found {
@@ -283,11 +388,21 @@ func Fetch[T any](ctx context.Context, store CacheStore, key string, maxAge time
 }
 
 func (c *HybridCache) startCleanupLoop() {
+	defer c.backgroundWg.Done()
 	ticker := time.NewTicker(24 * time.Hour)
-	for range ticker.C {
+	defer ticker.Stop()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-ticker.C:
+		}
 		maxAgeLimit := 14 * 24 * time.Hour
 		now := time.Now()
 		_ = filepath.Walk(c.dataDir, func(path string, info os.FileInfo, err error) error {
+			if c.ctx.Err() != nil {
+				return filepath.SkipAll
+			}
 			if err != nil || info.IsDir() {
 				return nil
 			}
@@ -337,19 +452,31 @@ func FetchSWR[T any](ctx context.Context, store CacheStore, key string, maxAge t
 }
 
 func (c *HybridCache) startMemoryCleanupLoop() {
+	defer c.backgroundWg.Done()
 	ticker := time.NewTicker(5 * time.Minute)
-	for range ticker.C {
+	defer ticker.Stop()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-ticker.C:
+		}
 		now := time.Now().UnixNano()
 
 		keys := c.memoryKeys()
 
 		for _, k := range keys {
-			if val, ok := c.memoryPeek(k); ok {
+			if c.ctx.Err() != nil {
+				return
+			}
+			c.memoryMu.Lock()
+			if val, ok := c.memoryCache.Peek(k); ok {
 				item := val.(cacheItem)
 				if now > item.Expiration {
-					c.memoryRemove(k.(string))
+					c.memoryCache.Remove(k)
 				}
 			}
+			c.memoryMu.Unlock()
 		}
 	}
 }
@@ -368,6 +495,9 @@ func (s *Server) SetCache(w http.ResponseWriter, value string) {
 }
 
 func (c *HybridCache) Get(ctx context.Context, key string) (any, bool) {
+	if c.operationError(ctx) != nil {
+		return nil, false
+	}
 	now := time.Now().UnixNano()
 
 	if val, found := c.memoryGet(key); found {
@@ -388,6 +518,9 @@ func (c *HybridCache) Get(ctx context.Context, key string) (any, bool) {
 }
 
 func (c *HybridCache) Set(ctx context.Context, key string, value any, ttl time.Duration) error {
+	if err := c.operationError(ctx); err != nil {
+		return err
+	}
 	var data []byte
 
 	switch v := value.(type) {

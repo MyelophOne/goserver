@@ -1,7 +1,7 @@
 <!-- @server ./system/logic/welcome.go#WelcomeComponent -->
 <template>
 	<div
-		class="min-h-dvh flex flex-col items-center justify-center bg-[var(--ui-bg)] px-4 text-center text-[var(--ui-text)] transition-colors duration-300"
+		class="min-h-dvh flex flex-col items-center justify-center bg-(--ui-bg) px-4 text-center text-(--ui-text) transition-colors duration-300"
 	>
 		<div class="mb-6 flex items-center gap-3">
 			<a
