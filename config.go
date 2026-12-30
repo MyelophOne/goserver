@@ -57,6 +57,7 @@ type Config struct {
 	RateLimiteRate           int
 	RateLimiteWindow         time.Duration
 	EnableSlowlorisCheck     bool
+	BehindCloudflare         bool
 	MaintenanceMode          bool
 	maintenanceBypassToken   string
 	RateLimitSkipLocalhost   bool
@@ -94,6 +95,7 @@ func (s *Server) loadConfig() {
 		MaxHeaderBytes:           GetEnvInt("MAX_HEADER_BYTES", 1<<16),
 		ShutdownTimeout:          GetEnvDuration("RELOAD_SHUTDOWN_TIMEOUT", 30*time.Second),
 		EnableSlowlorisCheck:     GetEnv("ENABLE_SLOWLORIS_CHECK", "false") == "true",
+		BehindCloudflare:         GetEnvBool("BEHIND_CLOUDFLARE", false),
 		MaintenanceMode:          GetEnvBool("MAINTENANCE_MODE", false),
 		MaintenanceCheckInterval: GetEnvDuration("MAINTENANCE_CHECK_INTERVAL", 5*time.Second),
 		maintenanceBypassToken:   GetEnv("MAINTENANCE_BYPASS_TOKEN", ""),

@@ -3500,6 +3500,13 @@ func resolveSEO(state logic.SEOState, data Props) logic.SEOState {
 	return seo
 }
 
+func pageSEO(result RenderResult) logic.SEOState {
+	seo := result.SEO
+	seo.Title = firstNonEmpty(logic.SEOText(seo.Title), valueString(result.Data, "title", "Cool web site powered by MyelophOne GoServer"))
+	seo.Description = firstNonEmpty(logic.SEOText(seo.Description), valueString(result.Data, "description", "This cool site was created using MyelophOne GoServer"))
+	return seo
+}
+
 func seoHeadHTML(seo logic.SEOState) string {
 	title := logic.SEOText(seo.Title)
 	desc := logic.SEOText(seo.Description)
@@ -4083,7 +4090,7 @@ func (a *App) renderBase(result RenderResult, page *Page, status int, nonce, sta
 		}
 	}
 
-	seo := result.SEO
+	seo := pageSEO(result)
 	globalStyles := `<style>#gosh-teleports{position:fixed;inset:0;overflow:clip;z-index:9998;pointer-events:none}#gosh-teleports>gosh-component{pointer-events:auto}#gosh-teleports .gosh-system-teleport-loader{visibility:hidden}.skip-link{position:fixed;z-index:10001;top:0;left:0;padding:.75rem 1rem;background:#fff;color:#111;transform:translateY(-120%)}.skip-link:focus{transform:translateY(0);outline:3px solid #2563eb;outline-offset:2px}.gosh-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.gosh-browser-warning{position:sticky;top:0;z-index:10002;margin:0;padding:.75rem 1rem;background:#7f1d1d;color:#fff;font:600 1rem/1.4 system-ui,sans-serif;text-align:center}</style>`
 	if inlineCSS != "" {
 		globalStyles += `<style nonce="` + html.EscapeString(nonce) + `" data-gosh-inline-styles>` + inlineCSS + `</style>`
@@ -4102,8 +4109,8 @@ func (a *App) renderBase(result RenderResult, page *Page, status int, nonce, sta
 	data := BasePageData{
 		Variables: map[string]any{
 			"lang":        valueString(result.Data, "lang", firstNonEmpty(a.config.DefaultLocale, "en")),
-			"title":       firstNonEmpty(logic.SEOText(seo.Title), valueString(result.Data, "title", "Cool web site powered by MyelophOne GoServer")),
-			"description": firstNonEmpty(logic.SEOText(seo.Description), valueString(result.Data, "description", "This cool site was created using MyelophOne GoServer")),
+			"title":       seo.Title,
+			"description": seo.Description,
 		},
 		GlobalHead:    stdtemplate.HTML(globalHead),
 		PageHead:      stdtemplate.HTML(pageHead),
@@ -4513,11 +4520,9 @@ func (a *App) streamPage(w http.ResponseWriter, r *http.Request, page *Page, par
 	if len(result.CacheTags) > 0 {
 		s.Send(Frame{"v": 1, "type": "cache-tags", "tags": result.CacheTags})
 	}
-	seo := result.SEO
-	title := firstNonEmpty(logic.SEOText(seo.Title), valueString(result.Data, "title", ""))
-	desc := firstNonEmpty(logic.SEOText(seo.Description), valueString(result.Data, "description", ""))
+	seo := pageSEO(result)
 	lang := valueString(result.Data, "lang", firstNonEmpty(a.config.DefaultLocale, "en"))
-	s.Send(Frame{"v": 1, "type": "seo", "title": title, "description": desc, "image": seo.Image, "noIndex": seo.NoIndexValue(), "lang": lang})
+	s.Send(Frame{"v": 1, "type": "seo", "title": seo.Title, "description": seo.Description, "image": seo.Image, "noIndex": seo.NoIndexValue(), "lang": lang})
 	if len(result.Stores) > 0 {
 		s.Send(Frame{"v": 1, "type": "store-state", "stores": result.Stores})
 	}

@@ -5,6 +5,7 @@ package goserver
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -878,6 +879,54 @@ func TestWebContentMarkdownAndCanonicalURL(t *testing.T) {
 	if contentType := stream.Header().Get("Content-Type"); !strings.Contains(contentType, "application/x-ndjson") || !strings.Contains(stream.Body.String(), `"type":"html"`) {
 		t.Fatalf("content runtime stream: content-type=%q body=%q", contentType, stream.Body.String())
 	}
+}
+
+func TestHomeSEOAfterNotFound(t *testing.T) {
+	s := NewServer("0")
+	if err := s.EnableWeb(); err != nil {
+		t.Fatalf("EnableWeb: %v", err)
+	}
+	s.Web().config.SEO.Title = nil
+	s.Web().config.SEO.Description = nil
+	const title = "Cool web site powered by MyelophOne GoServer"
+	const description = "This cool site was created using MyelophOne GoServer"
+	const origin = "http://example.test"
+	missing := httptest.NewRecorder()
+	s.router.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, origin+"/missing-page", nil))
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("missing page status = %d, want 404", missing.Code)
+	}
+	full := httptest.NewRecorder()
+	s.router.ServeHTTP(full, httptest.NewRequest(http.MethodGet, origin+"/", nil))
+	if full.Code != http.StatusOK || !strings.Contains(full.Body.String(), "<title>"+title+"</title>") || !strings.Contains(full.Body.String(), description) {
+		t.Fatalf("home SSR status = %d, or SEO defaults are missing", full.Code)
+	}
+	req := httptest.NewRequest(http.MethodGet, origin+"/", nil)
+	for _, cookie := range missing.Result().Cookies() {
+		req.AddCookie(cookie)
+	}
+	req.Header.Set("X-Runtime", "1")
+	req.Header.Set("X-GOSH-Runtime", "navigate")
+	req.Header.Set("Accept", "application/x-ndjson")
+	stream := httptest.NewRecorder()
+	s.router.ServeHTTP(stream, req)
+	if stream.Code != http.StatusOK || !strings.Contains(stream.Header().Get("Content-Type"), "application/x-ndjson") {
+		t.Fatalf("home stream: status=%d content-type=%q", stream.Code, stream.Header().Get("Content-Type"))
+	}
+	dec := json.NewDecoder(stream.Body)
+	for dec.More() {
+		var frame Frame
+		if err := dec.Decode(&frame); err != nil {
+			t.Fatalf("decode frame: %v", err)
+		}
+		if frame["type"] == "seo" {
+			if frame["title"] != title || frame["description"] != description || frame["noIndex"] != false {
+				t.Fatalf("unexpected home SEO frame: %v", frame)
+			}
+			return
+		}
+	}
+	t.Fatal("home stream did not send an SEO frame")
 }
 
 func TestRuntimePageCacheRequiresRouteRule(t *testing.T) {

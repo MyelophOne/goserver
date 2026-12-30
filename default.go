@@ -33,9 +33,11 @@ func (s *Server) Defaults() {
 	s.Use(s.FaviconMiddleware)
 	s.Use(s.StaticAssetsMiddleware)
 	s.Use(s.RedirectMiddleware)
-	s.Use(s.OutdatedBrowserMiddleware)
-	s.Use(s.MaliciousRequestMiddleware)
-	s.Use(s.BlockMaliciousPathsMiddleware)
+	if !s.Config.BehindCloudflare {
+		s.Use(s.OutdatedBrowserMiddleware)
+		s.Use(s.MaliciousRequestMiddleware)
+		s.Use(s.BlockMaliciousPathsMiddleware)
+	}
 	s.Use(s.SanitizeURLMiddleware)
 	s.Use(s.CSRFMiddleware)
 	s.Use(s.SecurityMiddleware(DefaultSecurityOptions))

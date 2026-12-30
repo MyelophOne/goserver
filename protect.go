@@ -137,7 +137,6 @@ func (s *Server) BlockMaliciousPathsMiddleware(next http.Handler) http.Handler {
 		"/etc/shadow",
 		"/proc/self/environ",
 		"/proc/version",
-		"/.well-known/",
 		".log",
 		".log",
 		".bak",

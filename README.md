@@ -135,6 +135,8 @@ curl -A 'Mozilla/5.0' http://localhost:8080/healthz
 
 `Defaults()` rejects empty user agents and several automation/scanner user agents, including curl's default one. Use a browser-like `User-Agent` while testing, omit `MaliciousRequestMiddleware` in a custom middleware stack, or change that policy in your application fork.
 
+For an origin protected by Cloudflare, set `BEHIND_CLOUDFLARE=true` (or `Config.BehindCloudflare = true` before calling `Defaults()`). This omits `BlockMaliciousPathsMiddleware`, `MaliciousRequestMiddleware`, and `OutdatedBrowserMiddleware` from `Defaults()` only. It does not configure Cloudflare or trust forwarded headers; restrict direct access to the origin and configure the required filters at Cloudflare before enabling it.
+
 ## How the server is assembled
 
 There are two supported assembly styles.
@@ -2141,6 +2143,7 @@ The following table covers the environment variables consumed by the server, exa
 | `PING_TIMEOUT`              | `15s`                         | HTTP/2 ping timeout.                                                                                                              |
 | `RELOAD_SHUTDOWN_TIMEOUT`   | `30s`                         | Graceful drain deadline.                                                                                                          |
 | `ENABLE_SLOWLORIS_CHECK`    | `false`                       | Loaded compatibility flag; header deadlines are applied independently.                                                            |
+| `BEHIND_CLOUDFLARE`         | `false`                       | Skips the three default path and user-agent filters for origins protected by Cloudflare.                                           |
 | `ENABLE_GZIP`               | `true`                        | Gzip is only applied when `GzipMiddleware` or `WithGzip` is used. Defaults() uses GzipMiddleware.                                 |
 | `MAINTENANCE_MODE`          | `false`                       | Static override: when `true`, every request returns `503 Service Unavailable` with a temporary, non-cacheable maintenance page. For dynamic file switching, leave it `false`. |
 | `MAINTENANCE_CHECK_INTERVAL` | `5s`                         | Interval for checking for a file named `maintenance` beside the running executable. If the file exists, maintenance mode is enabled; removing it disables maintenance mode without restarting. |

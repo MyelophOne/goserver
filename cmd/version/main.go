@@ -52,7 +52,15 @@ func currentVersion() string {
 			best = version
 		}
 	}
-	return best
+	if best != "dev" {
+		return best
+	}
+	if output, err := exec.Command("git", "describe", "--tags", "--always", "--match", "v[0-9]*.[0-9]*.[0-9]*").Output(); err == nil {
+		if version := strings.TrimSpace(string(output)); version != "" {
+			return version
+		}
+	}
+	return commit[:min(len(commit), 12)]
 }
 
 func compareRelease(a, b string) int {

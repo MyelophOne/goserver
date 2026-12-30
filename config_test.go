@@ -1,6 +1,8 @@
 package goserver
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +60,43 @@ func TestLoadConfigReadsMaintenanceMode(t *testing.T) {
 	}
 	if s.Config.maintenanceBypassToken != "test-token" {
 		t.Fatal("MAINTENANCE_BYPASS_TOKEN was not loaded")
+	}
+}
+
+func TestDefaultsBehindCloudflare(t *testing.T) {
+	for _, value := range []string{"", "false", "true"} {
+		t.Run("BEHIND_CLOUDFLARE="+value, func(t *testing.T) {
+			t.Setenv("BEHIND_CLOUDFLARE", value)
+			s := NewServer("")
+			behindCloudflare := value == "true"
+			if s.Config.BehindCloudflare != behindCloudflare {
+				t.Fatalf("BehindCloudflare = %v, want %v", s.Config.BehindCloudflare, behindCloudflare)
+			}
+			s.Defaults()
+			handler := s.compileMiddlewareChain(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			for _, tc := range []struct {
+				path, userAgent string
+				blockedStatus   int
+			}{
+				{"/download.zip", "Mozilla/5.0", http.StatusNotFound},
+				{"/test", "", http.StatusForbidden},
+				{"/test", "Mozilla/5.0 Chrome/40.0", http.StatusUpgradeRequired},
+			} {
+				req := httptest.NewRequest(http.MethodHead, "https://example.test"+tc.path, nil)
+				req.Header.Set("User-Agent", tc.userAgent)
+				res := httptest.NewRecorder()
+				handler.ServeHTTP(res, req)
+				want := tc.blockedStatus
+				if behindCloudflare {
+					want = http.StatusNoContent
+				}
+				if res.Code != want {
+					t.Errorf("path %q, user agent %q: status = %d, want %d", tc.path, tc.userAgent, res.Code, want)
+				}
+			}
+		})
 	}
 }
 

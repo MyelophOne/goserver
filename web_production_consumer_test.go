@@ -177,11 +177,12 @@ func main() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{
-		"web/system/client/.yarn/releases/yarn-4.18.0.cjs",
-		"web/system/tailwind/.yarn/releases/yarn-4.18.0.cjs",
-	} {
-		tool, err := os.ReadFile(filepath.Join(frameworkRoot, filepath.FromSlash(path)))
+	for _, name := range []string{"client", "tailwind"} {
+		path, err := webToolchainYarn(filepath.Join(frameworkRoot, "web", "system", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tool, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}

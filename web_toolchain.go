@@ -5,6 +5,7 @@ package goserver
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -126,7 +127,10 @@ func webToolchain() (webToolDirs, error) {
 		return webToolDirs{}, err
 	}
 	for _, dir := range []string{dirs.Client, dirs.Tailwind} {
-		yarn := filepath.Join(dir, ".yarn", "releases", "yarn-4.18.0.cjs")
+		yarn, err := webToolchainYarn(dir)
+		if err != nil {
+			return webToolDirs{}, err
+		}
 		cmd := exec.Command(node, yarn, "install", "--immutable")
 		cmd.Dir = dir
 		cmd.Stdout = os.Stderr
@@ -139,6 +143,25 @@ func webToolchain() (webToolDirs, error) {
 		return webToolDirs{}, err
 	}
 	return dirs, nil
+}
+
+func webToolchainYarn(dir string) (string, error) {
+	manifest := filepath.Join(dir, "package.json")
+	data, err := os.ReadFile(manifest)
+	if err != nil {
+		return "", err
+	}
+	var pkg struct {
+		PackageManager string `json:"packageManager"`
+	}
+	if err := json.Unmarshal(data, &pkg); err != nil {
+		return "", fmt.Errorf("read %s: %w", manifest, err)
+	}
+	version, ok := strings.CutPrefix(pkg.PackageManager, "yarn@")
+	if !ok || version == "" || strings.ContainsAny(version, `/\:`) {
+		return "", fmt.Errorf("expected a pinned Yarn version in %s", manifest)
+	}
+	return filepath.Join(dir, ".yarn", "releases", "yarn-"+version+".cjs"), nil
 }
 
 func SetupWebTools() error {
