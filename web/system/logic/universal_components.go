@@ -4,13 +4,13 @@ import (
 	"strings"
 	"unicode"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type UniversalComponentData struct{ Noop }
+type UniversalComponentData struct{ runtime.Noop }
 
-func (UniversalComponentData) Render(_ *Context, props Props) (Data, error) {
-	data := Data{}
+func (UniversalComponentData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
+	data := runtime.Data{}
 	for key, value := range props {
 		data[key] = value
 		data[camelComponentProp(key)] = value

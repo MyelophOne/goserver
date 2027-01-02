@@ -122,10 +122,11 @@ func (m *Mailer) SendEmail(msg EmailMessage) error {
 
 func (m *Mailer) worker() {
 	for msg := range m.queue {
-		err := m.processEmail(msg)
-		if err != nil {
-			log.Printf("Failed to send async email to %v: %v", msg.To, err)
-		}
+		guardPanic(nil, "async email", func() {
+			if err := m.processEmail(msg); err != nil {
+				log.Printf("Failed to send async email to %v: %v", msg.To, err)
+			}
+		})
 	}
 }
 

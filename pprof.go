@@ -11,13 +11,13 @@ import (
 
 func StartPprof() {
 	if IsDev() {
-		go func() {
+		go guardPanic(nil, "pprof server", func() {
 			now := time.Now().Format("2006/01/02 15:04:05")
 			fmt.Println("[goserver]", now, "starting pprof at http://localhost:6060/debug/pprof/")
 			if err := http.ListenAndServe("localhost:6060", nil); err != nil {
 				fmt.Printf("[goserver] pprof failed: %s\n", err)
 			}
-		}()
+		})
 	}
 }
 

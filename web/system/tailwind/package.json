@@ -4,12 +4,15 @@
   "version": "1.0.0",
   "scripts": {
     "tailwindcss": "tailwindcss",
-    "postcss": "node postcss-runner.mjs"
+    "postcss": "node postcss-runner.mjs",
+    "update": "yarn upgrade-interactive",
+    "self-update": "yarn set version berry",
+    "lock-update": "yarn dedupe --strategy highest"
   },
   "devDependencies": {
-    "@tailwindcss/cli": "latest",
-    "postcss": "latest",
-    "tailwindcss": "latest"
+    "@tailwindcss/cli": "^4.3.5",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^4.3.5"
   },
-  "packageManager": "yarn@4.18.0"
+  "packageManager": "yarn@4.19.0"
 }

@@ -74,11 +74,15 @@ func (s *Server) GzipMiddleware(next http.Handler) http.Handler {
 		}
 
 		defer func() {
-			_ = grw.Close()
 			releaseSniffBuf(grw.sniffBuf)
+			if grw.writer != nil {
+				grw.writer.Reset(io.Discard)
+				gzipPool.Put(grw.writer)
+			}
 		}()
 
 		next.ServeHTTP(grw, r)
+		_ = grw.Close()
 	})
 }
 
@@ -224,7 +228,7 @@ func (w *gzipResponseWriter) Close() error {
 		return err
 	}
 
-	if !w.headerSent {
+	if w.wroteHeader && !w.headerSent {
 		w.ResponseWriter.WriteHeader(w.status)
 		w.headerSent = true
 	}

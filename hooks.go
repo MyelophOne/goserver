@@ -1,6 +1,7 @@
 package goserver
 
 import (
+	"log"
 	"net/http"
 	"sort"
 )
@@ -80,14 +81,8 @@ func applyAfterHooks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func applyErrorHooks(w http.ResponseWriter, r *http.Request, err error) {
-	for _, h := range errorHooks {
-		h(w, r, err)
-	}
-}
-
 func applyShutdownHooks() {
 	for _, h := range shutdownHooks {
-		h()
+		guardPanic(log.Default(), "shutdown hook", h)
 	}
 }

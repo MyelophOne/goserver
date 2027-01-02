@@ -5,12 +5,12 @@ import (
 	"strconv"
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type ViewInfiniteMarqueeData struct{ Noop }
+type ViewInfiniteMarqueeData struct{ runtime.Noop }
 
-func (ViewInfiniteMarqueeData) Render(_ *Context, props Props) (Data, error) {
+func (ViewInfiniteMarqueeData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	duration := marqueeNumber(props, "duration", 30, .5, 600)
 	delay := props.Int("delay")
 	if delay < 0 || delay > 10000 {
@@ -20,7 +20,7 @@ func (ViewInfiniteMarqueeData) Render(_ *Context, props Props) (Data, error) {
 		delay = 1000
 	}
 	classes := strings.TrimSpace(strings.Join([]string{props.String("class"), props.String("containerClass")}, " "))
-	return Data{
+	return runtime.Data{
 		"marqueeClasses":   classes,
 		"marqueeStyle":     fmt.Sprintf("--view-marquee-duration:%gs", duration),
 		"marqueeDelay":     delay,
@@ -28,7 +28,7 @@ func (ViewInfiniteMarqueeData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func marqueeNumber(props Props, name string, fallback, min, max float64) float64 {
+func marqueeNumber(props runtime.Props, name string, fallback, min, max float64) float64 {
 	value, exists := props[name]
 	if !exists || value == nil {
 		return fallback

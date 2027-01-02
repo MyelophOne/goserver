@@ -10,8 +10,8 @@ import (
 type workLeaseKey struct{}
 
 type workLease struct {
-	refs    atomic.Int32
 	release func()
+	refs    atomic.Int32
 }
 
 func (l *workLease) done() {
@@ -45,19 +45,9 @@ func (s *Server) LoadSheddingMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 
 		default:
-			reqID := GetRequestID(r.Context())
-
-			s.Logger.Printf("[%s] LOAD SHEDDING: Rejecting request %s %s (Max %d concurrent connections reached)",
-				reqID, r.Method, r.URL.Path, cap(s.shedderSemaphore))
-
 			w.Header().Set("Retry-After", "5")
 			w.Header().Set("X-RateLimit-Error", "Server Overload")
-
-			if s.ResponseMode == "json" {
-				s.RenderErrorJSON(w, r, http.StatusServiceUnavailable, "Server is currently overloaded. Please try again later.")
-			} else {
-				s.RenderError(w, r, http.StatusServiceUnavailable, "Server is currently overloaded. Please try again later.")
-			}
+			s.renderOperationalError(w, r, http.StatusServiceUnavailable, "Server is currently overloaded. Please try again later.")
 		}
 	})
 }

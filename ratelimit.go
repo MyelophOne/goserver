@@ -14,10 +14,10 @@ import (
 type RateLimiter struct {
 	group    singleflight.Group
 	cache    *lru.Cache
-	cacheMu  sync.Mutex
 	limitStr string
 	rate     int
 	window   time.Duration
+	cacheMu  sync.Mutex
 }
 
 func (rl *RateLimiter) getClient(key string) (*ClientData, bool) {

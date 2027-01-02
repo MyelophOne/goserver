@@ -134,6 +134,7 @@ func acquireStatusRecorder(w http.ResponseWriter) *statusWriter {
 func releaseStatusRecorder(r *statusWriter) {
 	if r != nil {
 		r.ResponseWriter = nil
+		r.hijacked = nil
 		recorderPool.Put(r)
 	}
 }

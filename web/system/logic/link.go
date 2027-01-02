@@ -5,12 +5,12 @@ import (
 	"net/url"
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type UiLinkData struct{ Noop }
+type UiLinkData struct{ runtime.Noop }
 
-func (UiLinkData) Render(_ *Context, props Props) (Data, error) {
+func (UiLinkData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	href := strings.TrimSpace(props.String("href"))
 	if href == "" {
 		href = strings.TrimSpace(props.String("to"))
@@ -18,7 +18,7 @@ func (UiLinkData) Render(_ *Context, props Props) (Data, error) {
 	external := props.Bool("external") || linkIsExternal(href)
 	target := strings.TrimSpace(props.String("target"))
 	disabled := props.Bool("disabled")
-	return Data{
+	return runtime.Data{
 		"uiLinkHref":         href,
 		"uiLinkTarget":       target,
 		"uiLinkRel":          cardRel(target, strings.TrimSpace(props.String("rel"))),

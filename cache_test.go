@@ -136,7 +136,7 @@ func TestHybridCacheRefreshDeadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cache.Close()
+	defer func() { _ = cache.Close() }()
 	cache.memoryAdd("key", cacheItem{Value: []byte("old"), Expiration: 1})
 	result := make(chan error, 1)
 	_, err = cache.GetOrSetSWR(context.Background(), "key", time.Minute, func(ctx context.Context) ([]byte, error) {

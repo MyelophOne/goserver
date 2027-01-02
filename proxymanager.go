@@ -2,6 +2,8 @@ package goserver
 
 import (
 	"context"
+	"fmt"
+	"log"
 	"math/rand"
 	"net/url"
 	"sync"
@@ -40,7 +42,11 @@ func (m *ProxyManager) UpdateSynchronously(ctx context.Context) error {
 		go func(provider ProxyProvider) {
 			defer wg.Done()
 
-			list, err := provider.FetchProxies(ctx)
+			var list []*url.URL
+			var err error
+			if failure := catchPanic(func() { list, err = provider.FetchProxies(ctx) }); failure != nil {
+				err = fmt.Errorf("fetch proxies: %w", failure)
+			}
 
 			mu.Lock()
 			defer mu.Unlock()
@@ -74,18 +80,24 @@ func (m *ProxyManager) UpdateSynchronously(ctx context.Context) error {
 }
 
 func (m *ProxyManager) StartAutoUpdate(ctx context.Context, interval time.Duration) {
-	go func() {
+	if interval <= 0 {
+		guardPanic(nil, "proxy logger", func() { log.Printf("[proxy] invalid update interval: %v", interval) })
+		return
+	}
+	go guardPanic(nil, "proxy updater", func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-ticker.C:
-				_ = m.UpdateSynchronously(ctx)
+				if err := m.UpdateSynchronously(ctx); err != nil && ctx.Err() == nil {
+					guardPanic(nil, "proxy logger", func() { log.Printf("[proxy] update failed: %v", err) })
+				}
 			case <-ctx.Done():
 				return
 			}
 		}
-	}()
+	})
 }
 
 func (m *ProxyManager) MarkBad(u *url.URL) {

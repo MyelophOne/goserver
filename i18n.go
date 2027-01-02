@@ -201,11 +201,16 @@ func (i *I18n) lookup(lang, key string) string {
 	return ""
 }
 
-func pluralForm(lang string, n int) string {
+func countMagnitude(n int) uint64 {
 	if n < 0 {
-		n = -n
+		// Add before negating so even the minimum int stays in range.
+		return uint64(-(n + 1)) + 1
 	}
+	return uint64(n)
+}
 
+func pluralForm(lang string, count int) string {
+	n := countMagnitude(count)
 	switch lang {
 	case "ru", "uk", "be":
 		mod10 := n % 10
@@ -318,10 +323,7 @@ func (i *I18n) finalizeShortString(tmpl string, countStr string, params map[stri
 }
 
 func (i *I18n) FormatShortCount(count int, lang string) string {
-	absCount := count
-	if absCount < 0 {
-		absCount = -absCount
-	}
+	absCount := countMagnitude(count)
 
 	if absCount < 1000 {
 		return strconv.Itoa(count)

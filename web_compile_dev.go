@@ -111,7 +111,7 @@ func (a *App) precompileStaticStyles() error {
 		if strings.TrimSpace(css) == "" {
 			return "", nil
 		}
-		rawID := hashText(css)
+		rawID := hashText(minifyCSS(css))
 		processed, err := processFinalCSS(css)
 		if err != nil {
 			return "", err

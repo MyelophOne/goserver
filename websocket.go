@@ -3,8 +3,10 @@ package goserver
 import (
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -58,6 +60,7 @@ type Client struct {
 	hub     *WebSocketHub
 	conn    *websocket.Conn
 	send    chan []byte
+	done    chan struct{}
 	channel *Channel
 }
 
@@ -73,27 +76,29 @@ func NewWebSocketHub() *WebSocketHub {
 }
 
 func (h *WebSocketHub) SetBroker(broker WSBroker, topicName string) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	err := broker.Subscribe(topicName, func(packedMsg []byte) {
+		guardPanic(nil, "WS broker subscription", func() {
+			var envelope wsEnvelope
+			if err := json.Unmarshal(packedMsg, &envelope); err != nil {
+				log.Printf("WS Broker unmarshal error: %v", err)
+				return
+			}
 
+			if envelope.Sid == h.serverID {
+				return
+			}
+
+			h.broadcastLocalOnly(envelope.ChannelName, envelope.Payload)
+		})
+	})
+	if err != nil {
+		return err
+	}
+	h.mu.Lock()
 	h.broker = broker
 	h.brokerTopic = topicName
-
-	err := h.broker.Subscribe(h.brokerTopic, func(packedMsg []byte) {
-		var envelope wsEnvelope
-		if err := json.Unmarshal(packedMsg, &envelope); err != nil {
-			log.Printf("WS Broker unmarshal error: %v", err)
-			return
-		}
-
-		if envelope.Sid == h.serverID {
-			return
-		}
-
-		h.broadcastLocalOnly(envelope.ChannelName, envelope.Payload)
-	})
-
-	return err
+	h.mu.Unlock()
+	return nil
 }
 
 func (h *WebSocketHub) getOrCreateChannel(name string) *Channel {
@@ -149,7 +154,10 @@ func (h *WebSocketHub) Unregister(client *Client) {
 func (h *WebSocketHub) Broadcast(channelName string, message []byte) {
 	h.broadcastLocalOnly(channelName, message)
 
-	if h.broker != nil {
+	h.mu.RLock()
+	broker, topic := h.broker, h.brokerTopic
+	h.mu.RUnlock()
+	if broker != nil {
 		envelope := wsEnvelope{
 			ChannelName: channelName,
 			Payload:     message,
@@ -158,9 +166,11 @@ func (h *WebSocketHub) Broadcast(channelName string, message []byte) {
 
 		packed, err := json.Marshal(envelope)
 		if err == nil {
-			go func() {
-				_ = h.broker.Publish(h.brokerTopic, packed)
-			}()
+			go guardPanic(nil, "WS broker publish", func() {
+				if err := broker.Publish(topic, packed); err != nil {
+					log.Printf("WS Broker publish error: %v", err)
+				}
+			})
 		} else {
 			log.Printf("WS Broker marshal error: %v", err)
 		}
@@ -199,18 +209,24 @@ func (h *WebSocketHub) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		hub:  h,
 		conn: conn,
 		send: make(chan []byte, sendBufferSize),
+		done: make(chan struct{}),
 	}
 
-	go client.writePump()
+	go guardPanic(nil, "WS writer", client.writePump)
 
 	client.readPump()
 }
 
+func (c *Client) closeConnection() {
+	if err := c.conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		log.Printf("WS close error: %v", err)
+	}
+}
+
 func (c *Client) readPump() {
-	defer func() {
-		c.hub.Unregister(c)
-		_ = c.conn.Close()
-	}()
+	defer close(c.done)
+	defer c.closeConnection()
+	defer c.hub.Unregister(c)
 
 	c.conn.SetReadLimit(maxMessageSize)
 	_ = c.conn.SetReadDeadline(time.Now().Add(pongWait))
@@ -245,11 +261,13 @@ func (c *Client) writePump() {
 	ticker := time.NewTicker(pingPeriod)
 	defer func() {
 		ticker.Stop()
-		_ = c.conn.Close()
+		c.closeConnection()
 	}()
 
 	for {
 		select {
+		case <-c.done:
+			return
 		case message, ok := <-c.send:
 			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if !ok {

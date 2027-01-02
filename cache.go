@@ -28,22 +28,22 @@ type CacheStore interface {
 
 type HybridCache struct {
 	group          singleflight.Group
+	ctx            context.Context
 	memoryCache    *lru.Cache
-	memoryMu       sync.Mutex
+	cancel         context.CancelFunc
+	refreshSlots   chan struct{}
 	revalidating   sync.Map
 	dataDir        string
-	ctx            context.Context
-	cancel         context.CancelFunc
-	backgroundMu   sync.Mutex
 	backgroundWg   sync.WaitGroup
-	refreshSlots   chan struct{}
 	refreshTimeout time.Duration
+	memoryMu       sync.Mutex
+	backgroundMu   sync.Mutex
 }
 
 // CacheOptions configures a HybridCache. Zero values select the documented defaults.
 type CacheOptions struct {
-	MemorySize        int
 	DataDir           string
+	MemorySize        int
 	MaxRevalidations  int
 	RevalidateTimeout time.Duration
 }
@@ -85,7 +85,7 @@ type cacheItem struct {
 func NewCache(memorySize int, dataDir string) *HybridCache {
 	c, err := NewCacheWithOptions(CacheOptions{MemorySize: memorySize, DataDir: dataDir})
 	if err != nil {
-		log.Fatalf("failed to create cache: %v", err)
+		panic(fmt.Errorf("failed to create cache: %w", err))
 	}
 	return c
 }
@@ -147,11 +147,11 @@ func NewCacheWithOptions(options CacheOptions) (*HybridCache, error) {
 	}
 
 	c.backgroundWg.Add(1)
-	go c.startMemoryCleanupLoop()
+	go guardPanic(nil, "cache memory cleanup", c.startMemoryCleanupLoop)
 
 	if options.DataDir != "" {
 		c.backgroundWg.Add(1)
-		go c.startCleanupLoop()
+		go guardPanic(nil, "cache disk cleanup", c.startCleanupLoop)
 	}
 
 	return c, nil
@@ -213,7 +213,7 @@ func (c *HybridCache) triggerRevalidate(originalCtx context.Context, key string,
 		return
 	}
 	c.backgroundWg.Add(1)
-	go func() {
+	go guardPanic(nil, "cache revalidation", func() {
 		defer c.backgroundWg.Done()
 		defer func() { <-c.refreshSlots }()
 		defer c.revalidating.Delete(key)
@@ -236,7 +236,7 @@ func (c *HybridCache) triggerRevalidate(originalCtx context.Context, key string,
 			}
 			return nil, nil
 		})
-	}()
+	})
 }
 
 func (c *HybridCache) GetOrSetSWR(ctx context.Context, key string, maxAge time.Duration, generate func(ctx context.Context) ([]byte, error)) ([]byte, error) {

@@ -126,10 +126,16 @@ func TestDBStatsCollector(t *testing.T) {
 
 	t.Run("GetStats", func(t *testing.T) {
 		collector := NewDBStatsCollector()
+		collector.RecordQuery(true, 50*time.Millisecond, 100*time.Millisecond)
 
 		stats := collector.GetStats()
-		if stats.TotalQueries.Load() != 0 {
-			t.Error("GetStats should return new struct with zero values")
+		collector.RecordQuery(false, 50*time.Millisecond, 100*time.Millisecond)
+		if got := stats.TotalQueries.Load(); got != 1 {
+			t.Errorf("snapshot total queries = %d, want 1", got)
+		}
+		stats.TotalQueries.Store(0)
+		if got := collector.GetStats().TotalQueries.Load(); got != 2 {
+			t.Errorf("collector total queries = %d, want 2", got)
 		}
 	})
 }

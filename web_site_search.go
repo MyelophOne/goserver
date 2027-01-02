@@ -32,8 +32,8 @@ type siteSearchDocument struct {
 
 type siteSearchResponseCapture struct {
 	header http.Header
-	status int
 	body   bytes.Buffer
+	status int
 }
 
 func (w *siteSearchResponseCapture) Header() http.Header    { return w.header }

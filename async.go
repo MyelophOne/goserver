@@ -1,16 +1,22 @@
 package goserver
 
+import "net/http"
+
 func (s *Server) Go(fn func()) {
+	s.runBackground(fn, false)
+}
+
+func (s *Server) runBackground(fn func(), notify bool) {
 	if !s.beginWork() {
 		return
 	}
 	go func() {
 		defer s.backgroundWg.Done()
-		defer func() {
-			if r := recover(); r != nil {
-				s.Logger.Printf("[async panic] %v", r)
+		if failure := catchPanic(fn); failure != nil {
+			reportPanic(s.Logger, "background task", failure)
+			if notify {
+				s.notifyError(http.StatusInternalServerError, nil, failure.Error())
 			}
-		}()
-		fn()
+		}
 	}()
 }

@@ -8,76 +8,76 @@ import (
 	"regexp"
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type UiIconData struct{ Noop }
+type UiIconData struct{ runtime.Noop }
 
-type UiButtonData struct{ Noop }
+type UiButtonData struct{ runtime.Noop }
 
-type UiInputData struct{ Noop }
+type UiInputData struct{ runtime.Noop }
 
-type UiTextareaData struct{ Noop }
+type UiTextareaData struct{ runtime.Noop }
 
-type UiCheckboxData struct{ Noop }
+type UiCheckboxData struct{ runtime.Noop }
 
-type UiTogglerData struct{ Noop }
+type UiTogglerData struct{ runtime.Noop }
 
-type UiViewportSpacerData struct{ Noop }
+type UiViewportSpacerData struct{ runtime.Noop }
 
-type UiFileUploadData struct{ Noop }
+type UiFileUploadData struct{ runtime.Noop }
 
-type UiAlertData struct{ Noop }
+type UiAlertData struct{ runtime.Noop }
 
-type UiAvatarData struct{ Noop }
+type UiAvatarData struct{ runtime.Noop }
 
-type UiBadgeData struct{ Noop }
+type UiBadgeData struct{ runtime.Noop }
 
-type UiBannerData struct{ Noop }
+type UiBannerData struct{ runtime.Noop }
 
-type UiTruncateTextData struct{ Noop }
+type UiTruncateTextData struct{ runtime.Noop }
 
-type UiTooltipData struct{ Noop }
+type UiTooltipData struct{ runtime.Noop }
 
-type UiTabsData struct{ Noop }
+type UiTabsData struct{ runtime.Noop }
 
-type UiTableData struct{ Noop }
+type UiTableData struct{ runtime.Noop }
 
-type UiStickyWrapperData struct{ Noop }
+type UiStickyWrapperData struct{ runtime.Noop }
 
-type UiSplitSectionData struct{ Noop }
+type UiSplitSectionData struct{ runtime.Noop }
 
-type UiSmartContrastData struct{ Noop }
+type UiSmartContrastData struct{ runtime.Noop }
 
-type UiSnapContainerData struct{ Noop }
+type UiSnapContainerData struct{ runtime.Noop }
 
-type UiSnapSectionData struct{ Noop }
+type UiSnapSectionData struct{ runtime.Noop }
 
-type UiSegmentedControlData struct{ Noop }
+type UiSegmentedControlData struct{ runtime.Noop }
 
-type UiSegmentedControlItemData struct{ Noop }
+type UiSegmentedControlItemData struct{ runtime.Noop }
 
-type UiCardData struct{ Noop }
+type UiCardData struct{ runtime.Noop }
 
-type UiChipData struct{ Noop }
+type UiChipData struct{ runtime.Noop }
 
-type UiTextColumnData struct{ Noop }
+type UiTextColumnData struct{ runtime.Noop }
 
-type UiHeadingData struct{ Noop }
+type UiHeadingData struct{ runtime.Noop }
 
-type UiProtectedEmailData struct{ Noop }
+type UiProtectedEmailData struct{ runtime.Noop }
 
-type UiStepsData struct{ Noop }
+type UiStepsData struct{ runtime.Noop }
 
-type UiStepData struct{ Noop }
+type UiStepData struct{ runtime.Noop }
 
-type UiScrollToTopData struct{ Noop }
+type UiScrollToTopData struct{ runtime.Noop }
 
 var iconSizePattern = regexp.MustCompile(`^\d+(?:\.\d+)?(?:px|rem|em|vh|vw|%|pt|pc|in|cm|mm)?$`)
 var iconPixelSizePattern = regexp.MustCompile(`^\d+$`)
 var viewportSpacerSizePattern = regexp.MustCompile(`^\s*(\d+(?:\.\d+)?)`)
 
-func (UiIconData) Render(_ *Context, props Props) (Data, error) {
+func (UiIconData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	name := strings.TrimSpace(props.String("name"))
 	iconURL := ""
 	if parts := strings.SplitN(name, ":", 2); len(parts) == 2 && parts[0] != "" && parts[1] != "" {
@@ -109,10 +109,10 @@ func (UiIconData) Render(_ *Context, props Props) (Data, error) {
 		icon8URL = "https://img.icons8.com/" + url.PathEscape(icon8Type) + "/" + url.PathEscape(icon8Size) + "/" + url.PathEscape(color) + "/" + url.PathEscape(icon8) + ".png"
 	}
 
-	return Data{"iconUrl": iconURL, "iconSize": size, "iconKey": iconKey, "icon8Url": icon8URL, "icon8Size": icon8Size, "icon8Alt": icon8, "iconName": name}, nil
+	return runtime.Data{"iconUrl": iconURL, "iconSize": size, "iconKey": iconKey, "icon8Url": icon8URL, "icon8Size": icon8Size, "icon8Alt": icon8, "iconName": name}, nil
 }
 
-func (UiButtonData) Render(_ *Context, props Props) (Data, error) {
+func (UiButtonData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	as := strings.ToLower(strings.TrimSpace(props.String("as")))
 	href := strings.TrimSpace(props.String("href"))
 	if href == "" {
@@ -124,7 +124,7 @@ func (UiButtonData) Render(_ *Context, props Props) (Data, error) {
 	if leading == "" {
 		leading = strings.TrimSpace(props.String("icon"))
 	}
-	return Data{
+	return runtime.Data{
 		"isLink": isLink, "isButton": !isLink, "linkHref": href, "buttonType": defaultString(props.String("type"), "button"),
 		"buttonColor":   buttonOption(props.String("color"), "base", "base", "gray", "primary", "info", "success", "warning", "error"),
 		"buttonVariant": buttonOption(props.String("variant"), "solid", "solid", "soft", "outline", "ghost"),
@@ -136,7 +136,7 @@ func (UiButtonData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiInputData) Render(_ *Context, props Props) (Data, error) {
+func (UiInputData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	value := imagePropString(props, "modelValue")
 	if value == "" {
 		value = imagePropString(props, "value")
@@ -149,7 +149,7 @@ func (UiInputData) Render(_ *Context, props Props) (Data, error) {
 	if position != "start" && position != "end" {
 		position = "end"
 	}
-	return Data{
+	return runtime.Data{
 		"inputValue":        value,
 		"inputType":         defaultString(imagePropString(props, "type"), "text"),
 		"inputPlaceholder":  placeholder,
@@ -157,14 +157,14 @@ func (UiInputData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiTextareaData) Render(_ *Context, props Props) (Data, error) {
+func (UiTextareaData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	value := imagePropString(props, "modelValue")
 	if value == "" {
 		value = imagePropString(props, "value")
 	}
 	textareaID := defaultString(props.String("id"), props.String("name"))
 	position := buttonOption(props.String("buttonsPosition"), "none", "none", "inside", "outside")
-	return Data{
+	return runtime.Data{
 		"textareaID":          textareaID,
 		"hasLabel":            strings.TrimSpace(props.String("label")) != "" && textareaID != "",
 		"textareaValue":       value,
@@ -181,7 +181,7 @@ func (UiTextareaData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiCheckboxData) Render(_ *Context, props Props) (Data, error) {
+func (UiCheckboxData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	value := imagePropString(props, "modelValue")
 	if value == "" {
 		value = imagePropString(props, "value")
@@ -196,7 +196,7 @@ func (UiCheckboxData) Render(_ *Context, props Props) (Data, error) {
 	}
 	label := strings.TrimSpace(props.String("label"))
 	description := strings.TrimSpace(props.String("description"))
-	return Data{
+	return runtime.Data{
 		"checkboxID":          id,
 		"checkboxName":        name,
 		"checkboxValue":       value,
@@ -210,9 +210,9 @@ func (UiCheckboxData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiTogglerData) Render(_ *Context, props Props) (Data, error) {
+func (UiTogglerData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	checked := defaultBool(props, "modelValue", props.Bool("checked"))
-	return Data{
+	return runtime.Data{
 		"togglerLabel":       defaultString(strings.TrimSpace(props.String("label")), "Переключить"),
 		"togglerChecked":     checked,
 		"togglerAriaChecked": fmt.Sprintf("%t", checked),
@@ -220,7 +220,7 @@ func (UiTogglerData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiViewportSpacerData) Render(_ *Context, props Props) (Data, error) {
+func (UiViewportSpacerData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	horizontal := props.Bool("horizontal")
 	desktop := viewportSpacerSize(props.String("size"), "5")
 	mobile := viewportSpacerSize(props.String("mobileSize"), desktop)
@@ -228,20 +228,20 @@ func (UiViewportSpacerData) Render(_ *Context, props Props) (Data, error) {
 	if horizontal {
 		unit, dynamicUnit = "vw", "dvw"
 	}
-	return Data{
+	return runtime.Data{
 		"spacerHorizontal": horizontal,
 		"spacerStyle":      fmt.Sprintf("--sp-desktop:%s%s;--sp-desktop-d:%s%s;--sp-mobile:%s%s;--sp-mobile-d:%s%s", desktop, unit, desktop, dynamicUnit, mobile, unit, mobile, dynamicUnit),
 	}, nil
 }
 
-func (UiFileUploadData) Render(_ *Context, props Props) (Data, error) {
+func (UiFileUploadData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	name := strings.TrimSpace(props.String("name"))
 	id := defaultString(strings.TrimSpace(props.String("id")), "ui-file-upload-"+defaultString(name, "file"))
 	errorMessage := ""
 	if value, ok := props["error"].(string); ok && !strings.EqualFold(strings.TrimSpace(value), "false") {
 		errorMessage = strings.TrimSpace(value)
 	}
-	return Data{
+	return runtime.Data{
 		"fileUploadID":           id,
 		"fileUploadLabel":        defaultString(strings.TrimSpace(props.String("label")), "Upload files"),
 		"fileUploadDescription":  strings.TrimSpace(props.String("description")),
@@ -262,7 +262,7 @@ func (UiFileUploadData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiAlertData) Render(_ *Context, props Props) (Data, error) {
+func (UiAlertData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	description := strings.TrimSpace(props.String("description"))
 	avatarSrc := strings.TrimSpace(props.String("avatarSrc"))
 	avatarIcon := strings.TrimSpace(props.String("avatarIcon"))
@@ -275,7 +275,7 @@ func (UiAlertData) Render(_ *Context, props Props) (Data, error) {
 			avatarSize = "sm"
 		}
 	}
-	return Data{
+	return runtime.Data{
 		"alertVariant":        buttonOption(props.String("variant"), "info", "info", "success", "warning", "error"),
 		"alertSize":           buttonOption(props.String("size"), "md", "sm", "md", "lg"),
 		"alertRounded":        defaultBool(props, "rounded", true),
@@ -293,14 +293,14 @@ func (UiAlertData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiAvatarData) Render(_ *Context, props Props) (Data, error) {
+func (UiAvatarData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	src := strings.TrimSpace(props.String("src"))
 	icon := strings.TrimSpace(props.String("icon"))
 	initials := avatarInitials(props.String("text"), props.String("name"))
 	hasImage := src != ""
 	hasIcon := !hasImage && icon != ""
 	hasInitials := !hasImage && !hasIcon && initials != ""
-	return Data{
+	return runtime.Data{
 		"avatarSize":         buttonOption(props.String("size"), "md", "sm", "md", "lg", "xl"),
 		"avatarChipPosition": buttonOption(props.String("chipPosition"), "top-right", "top-right", "bottom-right", "top-left", "bottom-left"),
 		"avatarInitials":     initials,
@@ -315,7 +315,7 @@ func (UiAvatarData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiBadgeData) Render(_ *Context, props Props) (Data, error) {
+func (UiBadgeData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	avatarSrc := strings.TrimSpace(props.String("avatarSrc"))
 	avatarIcon := strings.TrimSpace(props.String("avatarIcon"))
 	hasAvatar := avatarSrc != "" || avatarIcon != ""
@@ -325,7 +325,7 @@ func (UiBadgeData) Render(_ *Context, props Props) (Data, error) {
 	}
 	showLeading := defaultBool(props, "showLeading", true) && leading != "" && !hasAvatar
 	trailing := strings.TrimSpace(props.String("trailingIcon"))
-	return Data{
+	return runtime.Data{
 		"badgeColor":        buttonOption(props.String("color"), "gray", "primary", "gray", "info", "success", "warning", "error"),
 		"badgeVariant":      buttonOption(props.String("variant"), "soft", "solid", "soft", "outline"),
 		"badgeSize":         buttonOption(props.String("size"), "sm", "xs", "sm", "md"),
@@ -343,12 +343,12 @@ func (UiBadgeData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiBannerData) Render(_ *Context, props Props) (Data, error) {
+func (UiBannerData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	avatarSrc := strings.TrimSpace(props.String("avatarSrc"))
 	avatarIcon := strings.TrimSpace(props.String("avatarIcon"))
 	hasAvatar := avatarSrc != "" || avatarIcon != ""
 	icon := strings.TrimSpace(props.String("icon"))
-	return Data{
+	return runtime.Data{
 		"bannerColor":          buttonOption(props.String("color"), "gray", "primary", "gray", "info", "success", "warning", "error"),
 		"bannerVariant":        buttonOption(props.String("variant"), "soft", "solid", "soft", "outline"),
 		"bannerClosable":       props.Bool("closable"),
@@ -367,7 +367,7 @@ func (UiBannerData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiTruncateTextData) Render(_ *Context, props Props) (Data, error) {
+func (UiTruncateTextData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	mobile, desktop := props.Int("mobileLimit"), props.Int("desktopLimit")
 	if mobile <= 0 {
 		mobile = desktop
@@ -375,7 +375,7 @@ func (UiTruncateTextData) Render(_ *Context, props Props) (Data, error) {
 	if desktop <= 0 {
 		desktop = mobile
 	}
-	return Data{
+	return runtime.Data{
 		"truncateMobileLimit":  mobile,
 		"truncateDesktopLimit": desktop,
 		"truncateExpandText":   defaultString(strings.TrimSpace(props.String("expandText")), "Развернуть"),
@@ -383,12 +383,12 @@ func (UiTruncateTextData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiTooltipData) Render(_ *Context, props Props) (Data, error) {
+func (UiTooltipData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	trigger := buttonOption(props.String("trigger"), "hover", "hover", "click")
 	role := buttonOption(props.String("role"), "tooltip", "tooltip", "dialog")
 	placement := buttonOption(props.String("placement"), "auto", "auto", "top", "right", "bottom", "left", "top-start", "top-end", "right-start", "right-end", "bottom-start", "bottom-end", "left-start", "left-end")
 	disabled := props.Bool("disabled")
-	return Data{
+	return runtime.Data{
 		"tooltipAsDiv":           strings.EqualFold(props.String("as"), "div"),
 		"tooltipContent":         strings.TrimSpace(props.String("content")),
 		"tooltipTrigger":         trigger,
@@ -405,7 +405,7 @@ func (UiTooltipData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiTabsData) Render(_ *Context, props Props) (Data, error) {
+func (UiTabsData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	orientation := buttonOption(props.String("orientation"), "vertical", "vertical", "horizontal")
 	side := strings.ToLower(strings.TrimSpace(props.String("side")))
 	if orientation == "vertical" && side != "right" {
@@ -414,7 +414,7 @@ func (UiTabsData) Render(_ *Context, props Props) (Data, error) {
 	if orientation == "horizontal" && side != "bottom" {
 		side = "top"
 	}
-	return Data{
+	return runtime.Data{
 		"tabsOrientation":   orientation,
 		"tabsSide":          side,
 		"tabsTabWidth":      buttonOption(props.String("tabWidth"), "full", "full", "auto"),
@@ -426,14 +426,14 @@ func (UiTabsData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiTableData) Render(_ *Context, props Props) (Data, error) {
-	return Data{
+func (UiTableData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
+	return runtime.Data{
 		"tableHeightStyle": "--ui-table-height:" + defaultString(strings.TrimSpace(props.String("height")), "auto"),
 		"tableEmptyText":   defaultString(strings.TrimSpace(props.String("emptyText")), "Нет данных"),
 	}, nil
 }
 
-func (UiStickyWrapperData) Render(_ *Context, props Props) (Data, error) {
+func (UiStickyWrapperData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	offset := 100
 	if _, exists := props["offset"]; exists {
 		offset = props.Int("offset")
@@ -441,12 +441,12 @@ func (UiStickyWrapperData) Render(_ *Context, props Props) (Data, error) {
 			offset = 0
 		}
 	}
-	return Data{
+	return runtime.Data{
 		"stickyWrapperStyle": fmt.Sprintf("--ui-sticky-offset:%dpx;--ui-sticky-max-height:calc(100dvh - %dpx)", offset, offset+20),
 	}, nil
 }
 
-func (UiSplitSectionData) Render(_ *Context, props Props) (Data, error) {
+func (UiSplitSectionData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	containerSize := LayoutSize(props.String("containerSize"), LayoutSizeBoxed)
 	imagePosition := buttonOption(props.String("imgPosition"), "left", "left", "right")
 	textMaxWidth := splitSectionTextMaxWidth(containerSize)
@@ -454,7 +454,7 @@ func (UiSplitSectionData) Render(_ *Context, props Props) (Data, error) {
 	if textMaxWidth != "" {
 		style = "--ui-split-section-text-max-width:" + textMaxWidth
 	}
-	return Data{
+	return runtime.Data{
 		"splitImageSrc":         strings.TrimSpace(props.String("imageSrc")),
 		"splitImageAlt":         strings.TrimSpace(props.String("imageAlt")),
 		"splitImagePosition":    imagePosition,
@@ -467,7 +467,7 @@ func (UiSplitSectionData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiSmartContrastData) Render(_ *Context, props Props) (Data, error) {
+func (UiSmartContrastData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	style := "--ui-smart-contrast-height:" + safeCSSSize(props.String("height"), "100vh")
 	if source := strings.TrimSpace(props.String("src")); source != "" {
 		style += ";background-image:url('" + strings.ReplaceAll(strings.ReplaceAll(source, "\\", "\\\\"), "'", "\\'") + "')"
@@ -477,17 +477,17 @@ func (UiSmartContrastData) Render(_ *Context, props Props) (Data, error) {
 	if props.Bool("fixed") {
 		style += ";background-attachment:fixed"
 	}
-	return Data{
+	return runtime.Data{
 		"smartContrastStyle": style,
 		"smartContrastAuto":  defaultBool(props, "auto", true),
 	}, nil
 }
 
-func (UiSnapContainerData) Render(_ *Context, props Props) (Data, error) {
-	return Data{"snapDirection": buttonOption(props.String("direction"), "vertical", "vertical", "horizontal")}, nil
+func (UiSnapContainerData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
+	return runtime.Data{"snapDirection": buttonOption(props.String("direction"), "vertical", "vertical", "horizontal")}, nil
 }
 
-func (UiSnapSectionData) Render(_ *Context, props Props) (Data, error) {
+func (UiSnapSectionData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	videoID, mobileVideoID := youtubeID(props.String("youtubeId")), youtubeID(props.String("youtubeIdMobile"))
 	overlay := strings.TrimSpace(props.String("overlay"))
 	overlayStyle := ""
@@ -497,7 +497,7 @@ func (UiSnapSectionData) Render(_ *Context, props Props) (Data, error) {
 		}
 		overlayStyle = safeCSSBackground(overlay)
 	}
-	return Data{
+	return runtime.Data{
 		"snapSectionBackground":    strings.TrimSpace(props.String("bgImage")),
 		"snapSectionVideo":         strings.TrimSpace(props.String("bgVideo")),
 		"snapSectionVideoMobile":   strings.TrimSpace(props.String("bgVideoMobile")),
@@ -512,8 +512,8 @@ func (UiSnapSectionData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiSegmentedControlData) Render(_ *Context, props Props) (Data, error) {
-	return Data{
+func (UiSegmentedControlData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
+	return runtime.Data{
 		"segmentedMultiple": defaultBool(props, "multiple", false),
 		"segmentedVertical": defaultBool(props, "vertical", false),
 		"segmentedFull":     defaultBool(props, "full", false),
@@ -524,8 +524,8 @@ func (UiSegmentedControlData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiSegmentedControlItemData) Render(_ *Context, props Props) (Data, error) {
-	return Data{
+func (UiSegmentedControlItemData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
+	return runtime.Data{
 		"segmentedItemValue":    defaultString(strings.TrimSpace(props.String("value")), strings.TrimSpace(props.String("label"))),
 		"segmentedItemLabel":    strings.TrimSpace(props.String("label")),
 		"segmentedItemIcon":     strings.TrimSpace(props.String("icon")),
@@ -535,14 +535,14 @@ func (UiSegmentedControlItemData) Render(_ *Context, props Props) (Data, error) 
 	}, nil
 }
 
-func (UiCardData) Render(_ *Context, props Props) (Data, error) {
+func (UiCardData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	href := strings.TrimSpace(props.String("href"))
 	if href == "" {
 		href = strings.TrimSpace(props.String("to"))
 	}
 	as := buttonOption(props.String("as"), "div", "div", "section", "article")
 	target := strings.TrimSpace(props.String("target"))
-	return Data{
+	return runtime.Data{
 		"cardIsLink":    href != "",
 		"cardHref":      href,
 		"cardTarget":    target,
@@ -556,9 +556,9 @@ func (UiCardData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiChipData) Render(_ *Context, props Props) (Data, error) {
+func (UiChipData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	text := imagePropString(props, "text")
-	return Data{
+	return runtime.Data{
 		"chipText":       text,
 		"chipColor":      buttonOption(props.String("color"), "primary", "primary", "red", "green", "blue", "gray", "neutral"),
 		"chipSize":       buttonOption(props.String("size"), "sm", "xs", "sm", "md", "lg"),
@@ -571,18 +571,18 @@ func (UiChipData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiTextColumnData) Render(_ *Context, props Props) (Data, error) {
+func (UiTextColumnData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	classes := []string{props.String("class"), props.String("textSizeClass"), props.String("textColorClass"), props.String("spacingClass")}
-	return Data{"textColumnClasses": strings.TrimSpace(strings.Join(classes, " "))}, nil
+	return runtime.Data{"textColumnClasses": strings.TrimSpace(strings.Join(classes, " "))}, nil
 }
 
-func (UiHeadingData) Render(_ *Context, props Props) (Data, error) {
+func (UiHeadingData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	level := props.Int("level")
 	if level < 1 || level > 6 {
 		level = 2
 	}
 	size := buttonOption(props.String("size"), "", "", "xs", "sm", "md", "lg", "xl", "display")
-	return Data{
+	return runtime.Data{
 		"headingLevel": level,
 		"headingSize":  size,
 		"isH1":         level == 1,
@@ -594,8 +594,8 @@ func (UiHeadingData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiStepsData) Render(_ *Context, props Props) (Data, error) {
-	return Data{
+func (UiStepsData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
+	return runtime.Data{
 		"stepsVariant":         buttonOption(props.String("variant"), "steps", "steps", "progress", "cards"),
 		"stepsPlacement":       buttonOption(props.String("placement"), "top", "top", "bottom"),
 		"stepsAlign":           buttonOption(props.String("align"), "start", "start", "center", "end"),
@@ -607,11 +607,11 @@ func (UiStepsData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiStepData) Render(_ *Context, props Props) (Data, error) {
+func (UiStepData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	title := defaultString(props.String("title"), props.String("label"))
 	value := defaultString(props.String("value"), title)
 	icon := strings.TrimSpace(props.String("icon"))
-	return Data{
+	return runtime.Data{
 		"stepValue":            value,
 		"stepTitle":            title,
 		"stepDescription":      strings.TrimSpace(props.String("description")),
@@ -626,7 +626,7 @@ func (UiStepData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (UiScrollToTopData) Render(_ *Context, props Props) (Data, error) {
+func (UiScrollToTopData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	threshold := props.Int("threshold")
 	if threshold < 0 {
 		threshold = 0
@@ -634,15 +634,15 @@ func (UiScrollToTopData) Render(_ *Context, props Props) (Data, error) {
 	if threshold == 0 {
 		threshold = 600
 	}
-	return Data{
+	return runtime.Data{
 		"scrollToTopThreshold": threshold,
 		"scrollToTopLabel":     defaultString(props.String("ariaLabel"), "Scroll to top"),
 		"scrollToTopBehavior":  buttonOption(props.String("behavior"), "smooth", "smooth", "auto"),
 	}, nil
 }
 
-func (UiProtectedEmailData) Render(_ *Context, props Props) (Data, error) {
-	return Data{
+func (UiProtectedEmailData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
+	return runtime.Data{
 		"emailUser":        strings.TrimSpace(props.String("user")),
 		"emailDomain":      strings.TrimSpace(props.String("domain")),
 		"emailTLD":         defaultString(strings.TrimSpace(props.String("tld")), "com"),
@@ -658,14 +658,14 @@ func defaultString(value, fallback string) string {
 	return value
 }
 
-func imagePropString(props Props, name string) string {
+func imagePropString(props runtime.Props, name string) string {
 	value, ok := props[name]
 	if !ok || value == nil {
 		return ""
 	}
 	return strings.TrimSpace(fmt.Sprint(value))
 }
-func defaultBool(props Props, name string, fallback bool) bool {
+func defaultBool(props runtime.Props, name string, fallback bool) bool {
 	value, exists := props[name]
 	if !exists {
 		return fallback

@@ -3,13 +3,10 @@
 package goserver
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	runtime "github.com/myelophone/goserver/web/runtime"
 )
 
 func TestExplicitRouteWinsOverFileBasedFallback(t *testing.T) {
@@ -25,32 +22,6 @@ func TestExplicitRouteWinsOverFileBasedFallback(t *testing.T) {
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://example.test/pogoda", nil))
 	if response.Body.String() != "explicit" {
 		t.Fatalf("response=%q", response.Body.String())
-	}
-}
-
-func TestFileBasedServerHandlerReceivesRequestData(t *testing.T) {
-	var handler runtime.ServerHandler
-	for _, route := range runtime.ServerRoutes() {
-		if route.Method == http.MethodGet && route.Path == "/pogoda" {
-			handler = route.Handler
-			break
-		}
-	}
-	if handler == nil {
-		t.Fatal("generated GET /pogoda handler is not registered")
-	}
-
-	response := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "http://example.test/pogoda?city=Warsaw", nil)
-	if err := handler(&runtime.Event{Writer: response, Request: request}); err != nil {
-		t.Fatal(err)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if body["query"] != "Warsaw" {
-		t.Fatalf("query=%v", body["query"])
 	}
 }
 

@@ -13,34 +13,37 @@ import (
 )
 
 type Config struct {
-	LogLevel                 string
-	LogClientIP              string
-	APIPrefix                string
-	WsTokenKey               string
-	CsrfTrustedOrigins       string
-	DatabaseUrl              string
-	PostgresHost             string
-	PostgresUser             string
-	PostgresPassword         string
-	PostgresDb               string
-	DbExecMode               string
-	DbMaxConns               string
-	DbMinConns               string
-	DbLogMode                string
-	SmtpHost                 string
-	SmtpPort                 string
-	SmtpUser                 string
-	SmtpPassword             string
-	SmtpFrom                 string
-	SmtpQueueSize            string
-	SmtpWorkers              string
-	I18nDefaultLanguage      string
+	LogLevel               string
+	LogClientIP            string
+	APIPrefix              string
+	WsTokenKey             string
+	CsrfTrustedOrigins     string
+	DatabaseUrl            string
+	PostgresHost           string
+	PostgresUser           string
+	PostgresPassword       string
+	PostgresDb             string
+	DbExecMode             string
+	DbMaxConns             string
+	DbMinConns             string
+	DbLogMode              string
+	SmtpHost               string
+	SmtpPort               string
+	SmtpUser               string
+	SmtpPassword           string
+	SmtpFrom               string
+	SmtpQueueSize          string
+	SmtpWorkers            string
+	I18nDefaultLanguage    string
+	sessionKey             string
+	TZ                     string
+	JWTSecret              string
+	metricsToken           string
+	maintenanceBypassToken string
+
+	AccessLogLevel           string
 	I18nLanguages            []string
 	MaintenanceCheckInterval time.Duration
-	sessionKey               string
-	TZ                       string
-	JWTSecret                string
-	metricsToken             string
 	MaxURLLength             int
 	MaxHeaders               int
 	MaxConnections           int64
@@ -56,18 +59,16 @@ type Config struct {
 	RateLimiteSize           int
 	RateLimiteRate           int
 	RateLimiteWindow         time.Duration
-	EnableSlowlorisCheck     bool
-	BehindCloudflare         bool
-	MaintenanceMode          bool
-	maintenanceBypassToken   string
-	RateLimitSkipLocalhost   bool
-	EnableGzip               bool
-	metricsEnabled           bool
 
 	ConcurrencyLimit int
 
-	AccessLogLevel       string
-	SlowRequestThreshold time.Duration
+	SlowRequestThreshold   time.Duration
+	EnableSlowlorisCheck   bool
+	BehindCloudflare       bool
+	MaintenanceMode        bool
+	RateLimitSkipLocalhost bool
+	EnableGzip             bool
+	metricsEnabled         bool
 }
 
 func (s *Server) loadConfig() {
@@ -81,7 +82,7 @@ func (s *Server) loadConfig() {
 		LogLevel:                 ParseLogLevel(GetEnv("LOG_LEVEL", "info")).String(),
 		LogClientIP:              ParseClientIPLogMode(GetEnv("LOG_CLIENT_IP", "off")).String(),
 		AccessLogLevel:           GetEnv("ACCESS_LOG_LEVEL", "auto"),
-		SlowRequestThreshold:     GetEnvDuration("SLOW_REQUEST_THRESHOLD", 100*time.Millisecond),
+		SlowRequestThreshold:     GetEnvDuration("SLOW_REQUEST_THRESHOLD", 150*time.Millisecond),
 		APIPrefix:                GetEnv("API_PREFIX", ""),
 		MaxURLLength:             GetEnvInt("MAX_URL_LENGTH", 2048),
 		MaxHeaders:               GetEnvInt("MAX_HEADERS", 100),
@@ -120,7 +121,7 @@ func (s *Server) loadConfig() {
 		I18nDefaultLanguage:      GetEnv("I18N_DEFAULT_LANGUAGE", "en"),
 		I18nLanguages:            configuredLanguages(GetEnv("I18N_LANGUAGES", ""), GetEnv("I18N_DEFAULT_LANGUAGE", "en")),
 		sessionKey:               GetEnv("SESSION_KEY", "DefaultSessionKey_CHANGE_IT!"+hex.EncodeToString(b)),
-		ConcurrencyLimit:         GetEnvInt("CONCURRENCY_LIMIT", 100),
+		ConcurrencyLimit:         GetEnvInt("CONCURRENCY_LIMIT", 2000),
 		MaxBodySize:              GetEnvBytes("MAX_BODY_SIZE", 1<<20),
 		TZ:                       GetEnv("TZ", "Europe/Warsaw"),
 		RateLimitSkipLocalhost:   GetEnvBool("RATE_LIMIT_SKIP_LOCALHOST", true),

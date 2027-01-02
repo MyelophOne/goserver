@@ -69,10 +69,10 @@ func (tw *timeoutWriter) WriteHeader(statusCode int) {
 		return
 	}
 
-	tw.wroteHeader = true
-	tw.code = statusCode
 	tw.syncHeader()
 	tw.w.WriteHeader(statusCode)
+	tw.wroteHeader = true
+	tw.code = statusCode
 }
 
 func (tw *timeoutWriter) Flush() {
@@ -110,7 +110,7 @@ func (s *Server) TimeoutMiddleware(timeout time.Duration) func(http.Handler) htt
 			tw := newTimeoutWriter(w)
 
 			done := make(chan struct{})
-			panicChan := make(chan any, 1)
+			panicChan := make(chan *panicFailure, 1)
 			if !s.beginWork() {
 				http.Error(w, "Server shutting down", http.StatusServiceUnavailable)
 				return
@@ -122,51 +122,65 @@ func (s *Server) TimeoutMiddleware(timeout time.Duration) func(http.Handler) htt
 
 			go func() {
 				defer s.backgroundWg.Done()
+				defer func() {
+					value := recover()
+					if value == nil {
+						close(done)
+						return
+					}
+					failure := capturePanic(value)
+					tw.mu.Lock()
+					if !tw.timedOut {
+						panicChan <- failure
+						tw.mu.Unlock()
+						return
+					}
+					tw.mu.Unlock()
+					s.reportLateTimeoutPanic(failure)
+				}()
 				if lease != nil {
 					defer lease.done()
 				}
-				defer func() {
-					if p := recover(); p != nil {
-						panicChan <- p
-					}
-				}()
-
 				next.ServeHTTP(tw, r)
-				close(done)
 			}()
 
 			select {
 			case p := <-panicChan:
-				tw.mu.Lock()
-				defer tw.mu.Unlock()
-				if !tw.timedOut {
-					panic(p)
+				if p.value == http.ErrAbortHandler {
+					panic(http.ErrAbortHandler)
 				}
+				panic(p)
 
 			case <-done:
+				if ctx.Err() == nil {
+					return
+				}
 
 			case <-ctx.Done():
-				tw.mu.Lock()
-				defer tw.mu.Unlock()
+			}
+			tw.mu.Lock()
+			tw.timedOut = true
+			committed := tw.wroteHeader
+			tw.mu.Unlock()
+			select {
+			case p := <-panicChan:
+				defer s.reportLateTimeoutPanic(p)
+			default:
+			}
 
-				tw.timedOut = true
-
-				if !tw.wroteHeader {
-					code := http.StatusGatewayTimeout
-					msg := http.StatusText(code)
-
-					if errors.Is(ctx.Err(), context.Canceled) {
-						code = 499
-						msg = "Client Closed Request"
-					}
-
-					if s.ResponseMode == "json" {
-						s.RenderErrorJSON(w, r, code, msg)
-					} else {
-						s.RenderError(w, r, code, msg)
-					}
+			if !committed {
+				if errors.Is(ctx.Err(), context.Canceled) {
+					s.renderOperationalError(w, r, 499, "Client Closed Request")
+				} else {
+					s.renderOperationalError(w, r, http.StatusGatewayTimeout, http.StatusText(http.StatusGatewayTimeout))
 				}
 			}
 		})
+	}
+}
+
+func (s *Server) reportLateTimeoutPanic(failure *panicFailure) {
+	if failure.value != http.ErrAbortHandler {
+		reportPanic(s.Logger, "HTTP handler after timeout", failure)
 	}
 }

@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"net/http"
-	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -42,6 +40,10 @@ func NewCronManager(logger *log.Logger) *CronManager {
 }
 
 func (c *CronManager) AddIntervalJob(name string, interval time.Duration, fn TaskFunc) {
+	if interval <= 0 {
+		guardPanic(c.logger, "cron logger", func() { c.logger.Printf("[cron] invalid interval for job %q: %v", name, interval) })
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -53,9 +55,9 @@ func (c *CronManager) AddIntervalJob(name string, interval time.Duration, fn Tas
 
 	c.tasks = append(c.tasks, newJob)
 
-	if c.started {
+	if c.started && c.ctx.Err() == nil {
 		c.wg.Add(1)
-		go c.runInterval(newJob)
+		go guardPanic(c.logger, "cron scheduler", func() { c.runInterval(newJob) })
 		c.logger.Printf("[cron] dynamically started interval job: %s", name)
 	}
 }
@@ -77,9 +79,9 @@ func (c *CronManager) AddDailyJob(name string, timeStr string, fn TaskFunc) erro
 
 	c.tasks = append(c.tasks, newJob)
 
-	if c.started {
+	if c.started && c.ctx.Err() == nil {
 		c.wg.Add(1)
-		go c.runDaily(newJob)
+		go guardPanic(c.logger, "cron scheduler", func() { c.runDaily(newJob) })
 		c.logger.Printf("[cron] dynamically started daily job: %s", name)
 	}
 	return nil
@@ -89,7 +91,7 @@ func (c *CronManager) Start() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.started {
+	if c.started || c.ctx.Err() != nil {
 		return
 	}
 
@@ -97,9 +99,9 @@ func (c *CronManager) Start() {
 		c.wg.Add(1)
 		job := t
 		if job.runAt != nil {
-			go c.runDaily(job)
+			go guardPanic(c.logger, "cron scheduler", func() { c.runDaily(job) })
 		} else {
-			go c.runInterval(job)
+			go guardPanic(c.logger, "cron scheduler", func() { c.runInterval(job) })
 		}
 	}
 
@@ -108,10 +110,12 @@ func (c *CronManager) Start() {
 }
 
 func (c *CronManager) Stop() {
-	c.logger.Println("[cron] stopping background jobs...")
+	c.mu.Lock()
 	c.cancel()
+	c.mu.Unlock()
+	guardPanic(c.logger, "cron logger", func() { c.logger.Println("[cron] stopping background jobs...") })
 	c.wg.Wait()
-	c.logger.Println("[cron] all jobs stopped.")
+	guardPanic(c.logger, "cron logger", func() { c.logger.Println("[cron] all jobs stopped.") })
 }
 
 func (c *CronManager) runInterval(t task) {
@@ -154,38 +158,15 @@ func (c *CronManager) runDaily(t task) {
 }
 
 func (c *CronManager) executeSafely(t task) {
-	defer func() {
-		if r := recover(); r != nil {
-			c.logger.Printf("[cron] PANIC in job '%s': %v\n%s", t.name, r, string(debug.Stack()))
+	if failure := catchPanic(func() {
+		if err := t.fn(c.ctx); err != nil {
+			c.logger.Printf("[cron] ERROR in job '%s': %v", t.name, err)
 		}
-	}()
-
-	err := t.fn(c.ctx)
-	if err != nil {
-		c.logger.Printf("[cron] ERROR in job '%s': %v", t.name, err)
+	}); failure != nil {
+		reportPanic(c.logger, "cron job "+t.name, failure)
 	}
 }
 
 func (s *Server) RunAsync(task func()) {
-	if !s.beginWork() {
-		return
-	}
-	go func() {
-		defer s.backgroundWg.Done()
-		defer func() {
-			if rec := recover(); rec != nil {
-				s.Logger.Printf("CRITICAL: Panic in background task: %v", rec)
-
-				if s.ErrorNotifier != nil {
-					s.ErrorNotifier(
-						http.StatusInternalServerError,
-						nil,
-						fmt.Sprintf("Async Panic: %v", rec),
-					)
-				}
-			}
-		}()
-
-		task()
-	}()
+	s.runBackground(task, true)
 }

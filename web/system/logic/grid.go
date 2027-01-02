@@ -5,16 +5,16 @@ import (
 	"regexp"
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type GridBackground struct{ Noop }
+type GridBackground struct{ runtime.Noop }
 
-var youtubeIDPattern = regexp.MustCompile("(?:youtu\\.be/|/v/|/u/\\w/|/embed/|watch\\?v=|[?&]v=)([^#&?]+)")
+var youtubeIDPattern = regexp.MustCompile(`(?:youtu\.be/|/v/|/u/\w/|/embed/|watch\?v=|[?&]v=)([^#&?]+)`)
 
-func (GridBackground) Render(_ *Context, props Props) (Data, error) {
+func (GridBackground) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	videoID, mobileVideoID := youtubeID(props.String("bgYoutube")), youtubeID(props.String("bgYoutubeSm"))
-	return Data{"youtubeEmbed": youtubeEmbed(videoID), "youtubeEmbedSm": youtubeEmbed(mobileVideoID), "youtubePoster": youtubePoster(videoID), "youtubePosterSm": youtubePoster(mobileVideoID), "youtubeZoom": defaultBool(props, "bgYoutubeZoom", false), "layoutSize": LayoutSize(props.String("size"), LayoutSizeContent)}, nil
+	return runtime.Data{"youtubeEmbed": youtubeEmbed(videoID), "youtubeEmbedSm": youtubeEmbed(mobileVideoID), "youtubePoster": youtubePoster(videoID), "youtubePosterSm": youtubePoster(mobileVideoID), "youtubeZoom": defaultBool(props, "bgYoutubeZoom", false), "layoutSize": LayoutSize(props.String("size"), LayoutSizeContent)}, nil
 }
 
 func youtubeID(value string) string {

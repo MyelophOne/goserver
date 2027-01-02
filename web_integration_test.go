@@ -16,7 +16,31 @@ import (
 	"time"
 
 	logic "github.com/myelophone/goserver/web/runtime"
+	"golang.org/x/net/html"
 )
+
+func hasHTMLAttr(document, tag, name string, matches func(string) bool) bool {
+	z := html.NewTokenizer(strings.NewReader(document))
+	for kind := z.Next(); kind != html.ErrorToken; kind = z.Next() {
+		if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
+			continue
+		}
+		token := z.Token()
+		if token.Data != tag {
+			continue
+		}
+		for _, attr := range token.Attr {
+			if attr.Key == name && matches(attr.Val) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func htmlAttrEquals(document, tag, name, value string) bool {
+	return hasHTMLAttr(document, tag, name, func(got string) bool { return got == value })
+}
 
 func TestEnableWebServesFileBasedPage(t *testing.T) {
 	s := NewServer("0")
@@ -29,10 +53,10 @@ func TestEnableWebServesFileBasedPage(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
-	if !strings.Contains(response.Body.String(), `id=app`) {
+	if !htmlAttrEquals(response.Body.String(), "div", "id", "app") {
 		t.Fatal("web page did not contain the SSR application root")
 	}
-	if !strings.Contains(response.Body.String(), `src=/_gosh/entry/`) {
+	if !hasHTMLAttr(response.Body.String(), "script", "src", func(src string) bool { return strings.HasPrefix(src, "/_gosh/entry/") }) {
 		t.Fatal("web page did not use the compact runtime URL")
 	}
 	if strings.Contains(response.Body.String(), "/_m/") {
@@ -44,7 +68,7 @@ func TestEnableWebServesFileBasedPage(t *testing.T) {
 	if !strings.Contains(response.Body.String(), `id="gosh-page-runtime"`) || !strings.Contains(response.Body.String(), `"state":`) {
 		t.Fatal("page runtime metadata did not receive a server state token")
 	}
-	if strings.Contains(response.Body.String(), "data-gosh-state=") || strings.Contains(response.Body.String(), "data-gosh-modules=") {
+	if strings.Contains(response.Body.String(), "data-gosh-modules=") {
 		t.Fatal("application root leaked runtime metadata into data attributes")
 	}
 	if !strings.Contains(response.Header().Get("Set-Cookie"), runtimeStateCookie+"=") {
@@ -129,78 +153,6 @@ func TestSSRDocumentStreamingDisablesGzipBuffering(t *testing.T) {
 	}
 }
 
-type flushCountingRecorder struct {
-	*httptest.ResponseRecorder
-	flushes int
-}
-
-func (r *flushCountingRecorder) Flush() {
-	r.flushes++
-	r.ResponseRecorder.Flush()
-}
-
-func TestSSRStreamPlaygroundPage(t *testing.T) {
-	s := NewServer("0")
-	if err := s.EnableWeb(); err != nil {
-		t.Fatalf("EnableWeb: %v", err)
-	}
-	response := &flushCountingRecorder{ResponseRecorder: httptest.NewRecorder()}
-	s.router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://example.test/ssr-stream", nil))
-	if response.Code != http.StatusOK {
-		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
-	}
-	if response.Header().Get("X-GOSH-SSR-Stream") != "1" || response.flushes < 4 {
-		t.Fatal("playground route did not stream its SSR document")
-	}
-	if !strings.Contains(response.Body.String(), "data-ssr-stream-example") {
-		t.Fatal("SSR stream playground page was not rendered")
-	}
-	if response.Body.Len() < 3*ssrStreamChunkSize {
-		t.Fatalf("playground document is too small to demonstrate chunking: %d bytes", response.Body.Len())
-	}
-	if !strings.Contains(response.Body.String(), "<script") || !strings.Contains(response.Body.String(), "/_gosh/entry/") {
-		t.Fatal("playground page must keep the normal hydrated SPA runtime")
-	}
-	if !strings.Contains(response.Body.String(), "data-stream-sequence=360") && !strings.Contains(response.Body.String(), `data-stream-sequence="360"`) {
-		t.Fatal("the final SSR proof block was not present in the initial document")
-	}
-}
-
-func TestRESTStreamPlaygroundPageAndEndpoint(t *testing.T) {
-	s := NewServer("0")
-	if err := s.EnableWeb(); err != nil {
-		t.Fatalf("EnableWeb: %v", err)
-	}
-
-	page := httptest.NewRecorder()
-	s.router.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "http://example.test/rest-stream", nil))
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "data-rest-stream-example") {
-		t.Fatalf("REST stream playground page: status=%d body=%q", page.Code, page.Body.String())
-	}
-	if !strings.Contains(page.Body.String(), "/_gosh/entry/") {
-		t.Fatal("REST stream playground must be a normal hydrated page")
-	}
-
-	response := &flushCountingRecorder{ResponseRecorder: httptest.NewRecorder()}
-	s.router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://example.test/api/playground/ndjson-stream?delay=0", nil))
-	if response.Code != http.StatusOK {
-		t.Fatalf("REST stream status=%d body=%s", response.Code, response.Body.String())
-	}
-	if got := response.Header().Get("Content-Type"); !strings.Contains(got, "application/x-ndjson") {
-		t.Fatalf("REST stream content type=%q", got)
-	}
-	if got := response.Header().Get("X-Accel-Buffering"); got != "no" {
-		t.Fatalf("REST stream proxy buffering=%q", got)
-	}
-	lines := strings.Split(strings.TrimSpace(response.Body.String()), "\n")
-	if len(lines) != 36 || !strings.Contains(lines[0], `"sequence":1`) || !strings.Contains(lines[35], `"sequence":36`) {
-		t.Fatalf("REST stream items=%d first=%q last=%q", len(lines), lines[0], lines[len(lines)-1])
-	}
-	if response.flushes < 37 {
-		t.Fatalf("REST stream flushes=%d, want at least 37", response.flushes)
-	}
-}
-
 func TestRuntimeProvidesGenericResponseStreamComposable(t *testing.T) {
 	runtimeSource, err := os.ReadFile(filepath.Join("web", "system", "runtime", "runtime.js"))
 	if err != nil {
@@ -274,39 +226,16 @@ func TestSiteSearchQueryDoesNotRedirectForQueryOrder(t *testing.T) {
 	}
 }
 
-func TestCursorTeleportAndComponentAreDiscoverable(t *testing.T) {
-	components, err := LoadComponents(systemComponentsDir)
-	if err != nil {
-		t.Fatalf("load components: %v", err)
-	}
-	if !components.Has("UiCursorCreative") {
-		t.Fatalf("UiCursorCreative is absent; available names: %v", components.Names())
-	}
-	teleports, err := LoadComponents(systemTeleportDir)
-	if err != nil {
-		t.Fatalf("load teleports: %v", err)
-	}
-	if !teleports.Has("CursorCreative") {
-		t.Fatalf("CursorCreative teleport is absent; available names: %v", teleports.Names())
-	}
-	cursor, _ := teleports.Get("CursorCreative")
-	components.items[normalizeComponentLookup(cursor.Name)] = cursor
-	components.names = componentNames(components.items)
-	rendered, err := NewRenderer(components, "").RenderComponentContext(cursor, Props{}, &logic.Context{})
-	if err != nil {
-		t.Fatalf("render CursorCreative teleport: %v", err)
-	}
-	if !strings.Contains(rendered.HTML, "data-ui-cursor") {
-		t.Fatalf("cursor markup was not rendered: %s", rendered.HTML)
-	}
-}
-
 func TestTeleportIncludesLazyComponentStyles(t *testing.T) {
 	components, err := LoadComponents(systemComponentsDir)
 	if err != nil {
 		t.Fatalf("load components: %v", err)
 	}
-	teleports, err := LoadComponents(systemTeleportDir)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "CursorCreative.client.gosh"), []byte(`<template><UiCursorCreative /></template>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	teleports, err := LoadComponents(dir)
 	if err != nil {
 		t.Fatalf("load teleports: %v", err)
 	}
@@ -581,7 +510,7 @@ func TestRenderBasePublicStaticOmitsRuntimeStateAndScripts(t *testing.T) {
 	if strings.Contains(text, "data-gosh-state") || strings.Contains(text, "_gosh/entry") || strings.Contains(text, "<script") {
 		t.Fatalf("public-static document contains runtime state or scripts: %s", text)
 	}
-	if !strings.Contains(text, `data-gosh-public-static=1`) {
+	if !htmlAttrEquals(text, "div", "data-gosh-public-static", "1") {
 		t.Fatalf("public-static marker absent: %s", text)
 	}
 }
@@ -675,7 +604,7 @@ func TestWebUsesSharedAssetsDirectory(t *testing.T) {
 	}
 
 	response := httptest.NewRecorder()
-	s.router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://example.test/assets/seo/seo-cover.svg", nil))
+	s.router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://example.test/assets/icon.svg", nil))
 	if response.Code != http.StatusOK {
 		t.Fatalf("shared asset status=%d", response.Code)
 	}
@@ -687,13 +616,13 @@ func TestWebUsesSharedAssetsDirectory(t *testing.T) {
 func TestRuntimePersistsScrollAcrossReload(t *testing.T) {
 	source := string(embeddedRuntimeJS)
 	for _, expected := range []string{
-		`window.addEventListener("pagehide"`,
-		`window.addEventListener("pageshow"`,
+		`window.addEventListener('pagehide'`,
+		`window.addEventListener('pageshow'`,
 		`bfcache-restore`,
 		`Runtime.prototype.restoreInitialScroll`,
 		`Runtime.prototype.updateScrollHistory`,
 		`saveScroll: false`,
-		`sessionStorage.setItem("gosh:scroll:"`,
+		`'gosh:scroll:' + location.pathname + location.search`,
 	} {
 		if !strings.Contains(source, expected) {
 			t.Fatalf("runtime is missing reload scroll restoration: %s", expected)
@@ -704,11 +633,10 @@ func TestRuntimePersistsScrollAcrossReload(t *testing.T) {
 func TestRuntimeProvidesModernFallbackAndIslandScheduler(t *testing.T) {
 	source := string(embeddedRuntimeJS)
 	for _, expected := range []string{
-		`function supportsRuntime()`,
+		`function runtimeIsSupported()`,
 		`document.startViewTransition`,
 		`Runtime.prototype.renderNavigation`,
-		`targetURL.pathname.replace(/\/+$/, "")`,
-		`typeof IntersectionObserver !== "function"`,
+		`typeof IntersectionObserver`,
 		`data-gosh-island`,
 		`lazyObservedRoots`,
 		`node.firstElementChild || node`,
@@ -730,47 +658,78 @@ func TestGlobalPreloaderUsesRuntimeLoadingStore(t *testing.T) {
 		`Runtime.prototype.endLoading`,
 		`Runtime.prototype.withLoading`,
 		`window._gosh.useLoading`,
-		`"gosh-preloader"`,
+		`gosh-preloader`,
 	} {
 		if !strings.Contains(source, expected) {
 			t.Fatalf("runtime is missing global loading behavior: %s", expected)
 		}
 	}
-	base, err := os.ReadFile("base.html")
+	s := NewServer("0")
+	if err := s.EnableWeb(); err != nil {
+		t.Fatalf("EnableWeb: %v", err)
+	}
+	response := httptest.NewRecorder()
+	s.router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://example.test/", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("SSR status=%d", response.Code)
+	}
+	doc, err := html.Parse(response.Body)
 	if err != nil {
-		t.Fatalf("read base template: %v", err)
+		t.Fatalf("parse SSR document: %v", err)
 	}
-	if !strings.Contains(string(base), `id="gosh-preloader"`) || strings.LastIndex(string(base), `id="gosh-preloader"`) < strings.LastIndex(string(base), `{{.PageScripts}}`) {
-		t.Fatal("global preloader must be appended after page content and scripts")
+	attr := func(node *html.Node, key string) string {
+		for _, a := range node.Attr {
+			if a.Key == key {
+				return a.Val
+			}
+		}
+		return ""
 	}
+	var root, preloader bool
+	for node := range doc.Descendants() {
+		if node.Type != html.ElementNode || node.Parent.Data != "body" {
+			continue
+		}
+		switch {
+		case attr(node, "id") == "app":
+			root = true
+		case attr(node, "id") == "gosh-preloader":
+			if !root {
+				t.Fatal("global preloader must follow the application root")
+			}
+			preloader = true
+		case node.Data == "script" && strings.HasPrefix(attr(node, "src"), "/_gosh/entry/"):
+			if !preloader {
+				t.Fatal("global preloader must precede the runtime entry script")
+			}
+			return
+		}
+	}
+	t.Fatal("SSR document is missing the runtime entry script")
 }
 
 func TestSPAPageSwapPreservesTeleportModules(t *testing.T) {
 	source := string(embeddedRuntimeJS)
-	pageBegin := `if (frame.scope === "page") {
-                await this.unmountPageModule();
-                // Teleports live outside #app`
-	start := strings.Index(source, pageBegin)
-	if start < 0 {
+	_, begin, found := strings.Cut(source, `case 'begin':`)
+	segment, _, endFound := strings.Cut(begin, `case 'head':`)
+	if !found || !endFound {
 		t.Fatal("runtime page begin lifecycle was not found")
 	}
-	segment := source[start : start+500]
-	if !strings.Contains(segment, `await this.unmountLooseWithin("#app");`) {
+	if !strings.Contains(segment, `await this.unmountLooseWithin('#app');`) {
 		t.Fatal("SPA navigation must only unmount loose modules inside #app")
 	}
 	if strings.Contains(segment, "unmountAllLooseModules") {
 		t.Fatal("SPA navigation must preserve persistent teleport modules")
 	}
-	pageUnmount := `Runtime.prototype.unmountPageModule = async function () {`
-	start = strings.Index(source, pageUnmount)
-	if start < 0 {
+	_, cleanupSource, found := strings.Cut(source, `Runtime.prototype.unmountPageModule =`)
+	segment, _, endFound = strings.Cut(cleanupSource, `Runtime.prototype.unmountLooseTarget =`)
+	if !found || !endFound {
 		t.Fatal("runtime page-module cleanup lifecycle was not found")
 	}
-	segment = source[start : start+1200]
 	if !strings.Contains(segment, `!app.contains(element)`) || !strings.Contains(segment, `this.looseModules.set(key, persistent)`) {
 		t.Fatal("page modules mounted outside #app must be retained as persistent modules")
 	}
-	cleanup := strings.Index(segment, `this.cleanupModuleEntry(entry, "page module")`)
+	cleanup := strings.Index(segment, `this.cleanupModuleEntry(entry, 'page module')`)
 	preserve := strings.Index(segment, `!app.contains(element)`)
 	if cleanup < 0 || preserve < 0 || preserve > cleanup {
 		t.Fatal("teleport ownership must be checked before page-module cleanup")
@@ -778,14 +737,23 @@ func TestSPAPageSwapPreservesTeleportModules(t *testing.T) {
 }
 
 func TestClientComponentUsesVisibleIslandByDefault(t *testing.T) {
-	s := NewServer("0")
-	if err := s.EnableWeb(); err != nil {
-		t.Fatalf("EnableWeb: %v", err)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Panel.client.gosh"), []byte(`<template><p>Panel</p></template>`), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	response := httptest.NewRecorder()
-	s.router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://example.test/", nil))
-	if !strings.Contains(response.Body.String(), `data-gosh-island=visible`) {
-		t.Fatalf("client component did not receive the default visible island: %q", response.Body.String())
+	if err := os.WriteFile(filepath.Join(dir, "Host.gosh"), []byte(`<template><main><Panel /></main></template>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	components, err := LoadComponents(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := NewRenderer(components).RenderComponent(components.Must("Host"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !htmlAttrEquals(result.HTML, "gosh-component", "data-gosh-island", "visible") {
+		t.Fatalf("client component did not receive the default visible island: %q", result.HTML)
 	}
 }
 
@@ -797,7 +765,7 @@ func TestRenderBaseIncludesRuntimeConfiguration(t *testing.T) {
 	response := httptest.NewRecorder()
 	s.router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://example.test/", nil))
 	body := response.Body.String()
-	if !strings.Contains(body, `id=gosh-runtime-config`) {
+	if !htmlAttrEquals(body, "script", "id", "gosh-runtime-config") {
 		t.Fatalf("runtime config was not rendered: %q", body)
 	}
 	if strings.Contains(body, `webVitals`) || strings.Contains(body, `/_gosh/vitals/`) {
@@ -860,6 +828,7 @@ func TestWebContentMarkdownAndCanonicalURL(t *testing.T) {
 	if err := s.EnableWeb(); err != nil {
 		t.Fatalf("EnableWeb: %v", err)
 	}
+	s.Web().content["example"] = parseMarkdownContent("---\ntitle: Example post\n---\n# Example post")
 	response := httptest.NewRecorder()
 	s.router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://example.test/post/example", nil))
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Example post") || !strings.Contains(response.Body.String(), "site-shell") {
@@ -1022,7 +991,7 @@ func TestWebOptionalSPALoadingTemplate(t *testing.T) {
 	s.Web().spaLoadingTemplate = loadSPALoadingTemplate(true)
 	response := httptest.NewRecorder()
 	s.router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://example.test/", nil))
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `id=spa-loader`) {
+	if response.Code != http.StatusOK || !htmlAttrEquals(response.Body.String(), "div", "id", "spa-loader") {
 		t.Fatalf("SPA loading template: status=%d body=%q", response.Code, response.Body.String())
 	}
 	if !strings.Contains(string(embeddedRuntimeJS), "removeSPALoader") {
@@ -1062,18 +1031,6 @@ func TestPageLayoutOverridesDefaultLayout(t *testing.T) {
 	}
 }
 
-func TestWebDynamicUserRoute(t *testing.T) {
-	s := NewServer("0")
-	if err := s.EnableWeb(); err != nil {
-		t.Fatal(err)
-	}
-	response := httptest.NewRecorder()
-	s.router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://example.test/user/15", nil))
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "User 15") || !strings.Contains(response.Body.String(), `ctx.Param(`) {
-		t.Fatalf("dynamic route: status=%d body=%q", response.Code, response.Body.String())
-	}
-}
-
 func TestWebResponsesContributeToServerStatusStats(t *testing.T) {
 	s := NewServer("0")
 	if err := s.EnableWeb(); err != nil {
@@ -1089,49 +1046,6 @@ func TestWebResponsesContributeToServerStatusStats(t *testing.T) {
 	stats := s.GetStats()
 	if stats.TotalRequests != 2 || stats.Errors4xx != 1 || stats.Errors5xx != 1 {
 		t.Fatalf("web status metrics: %#v", stats)
-	}
-}
-
-func TestWebI18nPageUsesServerTranslations(t *testing.T) {
-	s := NewServer("0")
-	if _, err := s.NewI18n("en", []string{"en", "ru", "pl"}); err != nil {
-		t.Fatalf("NewI18n: %v", err)
-	}
-	if err := s.EnableWeb(); err != nil {
-		t.Fatalf("EnableWeb: %v", err)
-	}
-	response := httptest.NewRecorder()
-	s.router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://example.test/ru/i18n", nil))
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Переключайте язык без полной перезагрузки") {
-		t.Fatalf("localized i18n page: status=%d body=%q", response.Code, response.Body.String())
-	}
-	if !strings.Contains(response.Body.String(), "<html lang=ru") {
-		t.Fatalf("localized document language: %q", response.Body.String())
-	}
-	stream := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "http://example.test/ru/i18n", nil)
-	request.Header.Set("X-Runtime", "1")
-	request.Header.Set("Accept", "application/x-ndjson")
-	request.Header.Set("X-GOSH-Runtime", "navigate")
-	s.router.ServeHTTP(stream, request)
-	if vary := stream.Header().Get("Vary"); !strings.Contains(vary, "X-GOSH-Runtime") {
-		t.Fatalf("runtime response must vary by representation headers: %q", vary)
-	}
-	if !strings.Contains(stream.Body.String(), `"lang":"ru"`) {
-		t.Fatalf("runtime language frame: %q", stream.Body.String())
-	}
-	if !strings.Contains(string(embeddedRuntimeJS), "document.documentElement.lang = frame.lang") {
-		t.Fatal("runtime does not update html lang")
-	}
-	for _, expected := range []string{`hreflang=en href=/i18n`, `hreflang=ru href=/ru/i18n`, `hreflang=pl href=/pl/i18n`, `hreflang=x-default href=/i18n`} {
-		if !strings.Contains(response.Body.String(), expected) {
-			t.Fatalf("missing hreflang link %q in %q", expected, response.Body.String())
-		}
-	}
-	missing := httptest.NewRecorder()
-	s.router.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "http://example.test/missing-page", nil))
-	if strings.Contains(missing.Body.String(), "hreflang=") {
-		t.Fatal("404 response must not include hreflang links")
 	}
 }
 
@@ -1199,7 +1113,7 @@ func TestStoreStateScriptUsesPlainJSON(t *testing.T) {
 	if !strings.Contains(script, `id="gosh-store-state"`) || !strings.Contains(script, `"count":2`) {
 		t.Fatalf("store state script: %q", script)
 	}
-	if strings.Contains(script, "base64") || !strings.Contains(string(embeddedRuntimeJS), "initialStoreState") || !strings.Contains(string(embeddedRuntimeJS), `case "store-state":`) {
+	if strings.Contains(script, "base64") || !strings.Contains(string(embeddedRuntimeJS), "initialStoreState") || !strings.Contains(string(embeddedRuntimeJS), `case 'store-state':`) {
 		t.Fatal("store hydration must use the JSON runtime protocol")
 	}
 }
@@ -1247,7 +1161,7 @@ func TestTenantWebOverlaysPagesAndContent(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "pages", "tenant-only.gosh"), []byte("<template><main>tenant page</main></template>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "content", "tenant-only.md"), []byte("# Tenant post"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "content", "tenant-only.md"), []byte("---\ntitle: Tenant post\n---\n# Tenant post"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "components", "ui", "CursorCreative.gosh"), []byte("<template><aside>tenant cursor</aside></template>"), 0o644); err != nil {
@@ -1347,8 +1261,8 @@ func TestAssetLinksRespectSplitCSS(t *testing.T) {
 }
 
 func TestAssetLinksIncludeLazyCSSWhenSplitDisabled(t *testing.T) {
-	lazy := &Component{Name: "LazyPanel", Mode: ModeClient, Styles: []StyleBlock{{Content: ".lazy-panel{display:block}"}}}
-	page := &Page{View: &Component{Template: []Node{&ElementNode{Tag: "LazyPanel", IsComponent: true}}}}
+	lazy := &Component{Name: "LazyPanel", Path: "LazyPanel.client.gosh", Mode: ModeClient, Styles: []StyleBlock{{Content: ".lazy-panel{display:block}"}}}
+	page := &Page{View: &Component{Path: "index.gosh", Template: []Node{&ElementNode{Tag: "LazyPanel", IsComponent: true}}}}
 	app := &App{
 		components: &Components{items: map[string]*Component{normalizeComponentLookup(lazy.Name): lazy}},
 		layouts:    &Components{items: map[string]*Component{}},

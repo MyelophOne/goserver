@@ -1,6 +1,10 @@
 package goserver
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 func TestNewServerNormalizesPortAddress(t *testing.T) {
 	tests := []struct {
@@ -26,6 +30,43 @@ func TestNewServerNormalizesPortAddress(t *testing.T) {
 			}
 			if s.srv.Addr != tt.want {
 				t.Fatalf("http.Server.Addr = %q, want %q", s.srv.Addr, tt.want)
+			}
+		})
+	}
+}
+
+func TestServerHTTPProtocols(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		tls   bool
+		major int
+	}{
+		{name: "HTTP1", major: 1},
+		{name: "HTTP2", tls: true, major: 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := NewServer(":0")
+			s.srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			})
+			fixture := httptest.NewUnstartedServer(nil)
+			fixture.Config = s.srv
+			t.Cleanup(fixture.Close)
+			if tt.tls {
+				fixture.EnableHTTP2 = true
+				fixture.StartTLS()
+			} else {
+				fixture.Start()
+			}
+			resp, err := fixture.Client().Get(fixture.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := resp.Body.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != http.StatusNoContent || resp.ProtoMajor != tt.major {
+				t.Fatalf("got %s %s, want HTTP/%d status %d", resp.Proto, resp.Status, tt.major, http.StatusNoContent)
 			}
 		})
 	}

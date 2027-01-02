@@ -4,15 +4,15 @@ import (
 	"runtime/debug"
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type WelcomeComponent struct{ Noop }
+type WelcomeComponent struct{ runtime.Noop }
 
 var BuildVersion string
 
-func (WelcomeComponent) Render(ctx *Context, _ Props) (Data, error) {
-	return Data{
+func (WelcomeComponent) Render(ctx *runtime.Context, _ runtime.Props) (runtime.Data, error) {
+	return runtime.Data{
 		"welcomeTitle":           welcomeText(ctx, "welcome", "Welcome to"),
 		"welcomeExperiment":      welcomeText(ctx, "experiment", "Experiment, customize and enjoy the speed and the performance!"),
 		"welcomePoweredBy":       welcomeText(ctx, "poweredBy", "Powered by"),
@@ -22,7 +22,7 @@ func (WelcomeComponent) Render(ctx *Context, _ Props) (Data, error) {
 	}, nil
 }
 
-func welcomeText(ctx *Context, key, fallback string) string {
+func welcomeText(ctx *runtime.Context, key, fallback string) string {
 	translationKey := "common.myelophone." + key
 	value := ctx.T(translationKey)
 	if value == "" || value == translationKey {

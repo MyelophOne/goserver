@@ -545,7 +545,7 @@ func buildProductionRouteChunks(pages *Pages, components, layouts *Components, d
 	return chunks, routes, nil
 }
 
-func buildProduction(assetReportPath string, assetsOnly bool) error {
+func buildProduction(assetReportPath string, assetsOnly bool) (resultErr error) {
 	if _, prod := sourceFS(); prod {
 		return fmt.Errorf("production binary cannot build itself")
 	}
@@ -734,13 +734,13 @@ func buildProduction(assetReportPath string, assetsOnly bool) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(embedFile)
+	defer func() { recordWebCleanupError(&resultErr, os.Remove(embedFile)) }()
+	defer func() { recordWebCleanupError(&resultErr, os.RemoveAll(filepath.Join(generatedWebDir, "production"))) }()
 	configEmbedFile, err := writeProductionRuntimeConfig(cfg)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(configEmbedFile)
-	defer os.RemoveAll(filepath.Join(generatedWebDir, "production"))
+	defer func() { recordWebCleanupError(&resultErr, os.Remove(configEmbedFile)) }()
 	if err := GenerateWebLogicBindings(); err != nil {
 		return err
 	}

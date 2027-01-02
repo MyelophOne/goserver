@@ -5,6 +5,9 @@ package goserver
 import (
 	"bytes"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -59,6 +62,25 @@ func TestDisabledCookieControlOmitsGlobalComponentRouteCode(t *testing.T) {
 }
 
 func TestCookieComponentsRenderAndKeepEmbedsInert(t *testing.T) {
+	// Runtime settings are loaded once per process; run with an isolated project config.
+	const child = "GOSERVER_TEST_COOKIE_CONTROL"
+	if os.Getenv(child) != "1" {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "websettings.json"), []byte(`{"cookieControl":{"enabled":true}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		bin, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(t.Context(), bin, "-test.run=^TestCookieComponentsRenderAndKeepEmbedsInert$")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), child+"=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("cookie render with opt-in settings: %v\n%s", err, out)
+		}
+		return
+	}
 	components, err := LoadComponents(systemComponentsDir)
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +126,7 @@ func TestCookieSettingsCloseRestoresPendingBanner(t *testing.T) {
 	for _, required := range []string{
 		"draftPreferences",
 		"openSettings() {",
-		"state.preferences.status === \"pending\"",
+		"state.preferences.status === 'pending'",
 		"requestConsent(category)",
 		"draftPreferences: draft(get().preferences, requestedCategory)",
 	} {
@@ -130,7 +152,7 @@ func TestConsentRequestPreselectsItsCategory(t *testing.T) {
 	for file, required := range map[string][]string{
 		"store":   {"requestConsent(category)", "categories.includes(category)", "draftPreferences: draft(get().preferences, requestedCategory)"},
 		"wrapper": {"requestConsent(root.dataset.category)"},
-		"modal":   {"state.draftPreferences[category] === true", "setDraftPreference(section.dataset.cookieCategory, event.detail.checked)", "savePreferences()"},
+		"modal":   {"state.draftPreferences[category] === true", "savePreferences()"},
 	} {
 		var code string
 		switch file {
@@ -146,6 +168,9 @@ func TestConsentRequestPreselectsItsCategory(t *testing.T) {
 				t.Fatalf("%s does not preselect requested consent category: missing %q", file, marker)
 			}
 		}
+	}
+	if !regexp.MustCompile(`setDraftPreference\(\s*section\.dataset\.cookieCategory,\s*event\.detail\.checked,?\s*\)`).Match(modalSource) {
+		t.Fatal("modal must update the draft for the requested category")
 	}
 }
 

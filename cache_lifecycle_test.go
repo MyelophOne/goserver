@@ -59,7 +59,11 @@ func TestServerOwnedCacheClosesBeforeDependencies(t *testing.T) {
 
 func TestServerShutdownLeavesSharedCacheOpen(t *testing.T) {
 	shared := NewCache(16, "")
-	defer shared.Close()
+	defer func() {
+		if err := shared.Close(); err != nil {
+			t.Errorf("close shared cache: %v", err)
+		}
+	}()
 	one, two := &Server{Cache: shared}, &Server{Cache: shared}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -77,7 +81,7 @@ func TestServerNewCacheRejectsReplacementAndShutdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cache.Close()
+	defer func() { _ = cache.Close() }()
 	for _, server := range []*Server{s, {Cache: cache}, {stopping: true}} {
 		previous := server.Cache
 		if other, err := server.NewCache(CacheOptions{}); err == nil {
@@ -100,7 +104,7 @@ func TestServerOwnedCacheWaitsForOutstandingWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cache.Close()
+	defer func() { _ = cache.Close() }()
 	if !s.beginWork() {
 		t.Fatal("work was not admitted")
 	}

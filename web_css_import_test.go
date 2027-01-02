@@ -1,3 +1,5 @@
+//go:build !myelophone_prod
+
 package goserver
 
 import (
@@ -81,7 +83,7 @@ func TestGridColumnUsesPredictableNuxtCompatibleSpans(t *testing.T) {
 		`[data-grid-col][data-md-span="4"] { flex-basis: 33.333333%; }`,
 		`[data-grid-col][data-span="12"] { flex-basis: 100%; }`,
 	} {
-		if !strings.Contains(string(css), rule) {
+		if !strings.Contains(minifyCSS(string(css)), minifyCSS(rule)) {
 			t.Fatalf("grid span is missing %q", rule)
 		}
 	}

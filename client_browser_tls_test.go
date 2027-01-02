@@ -145,7 +145,7 @@ func TestBrowserTLSProtocolsAndSession(t *testing.T) {
 							t.Error(err)
 							return
 						}
-						defer resp.Body.Close()
+						defer func() { _ = resp.Body.Close() }()
 						body, err := io.ReadAll(resp.Body)
 						if err != nil || string(body) != "payload" {
 							t.Errorf("body: %q, error: %v", body, err)
@@ -166,7 +166,7 @@ func TestBrowserTLSVerificationAndSSRF(t *testing.T) {
 	defer server.Close()
 	c := browserTestClient(t, nil)
 	if resp, err := c.Get(context.Background(), server.URL); err == nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		t.Fatal("accepted untrusted certificate")
 	}
 	c = browserTestClient(t, nil, WithAllowInsecureSSRF(false))
@@ -205,14 +205,17 @@ func TestBrowserTLSConnectProxy(t *testing.T) {
 			}
 			downstream, buffered, err := w.(http.Hijacker).Hijack()
 			if err != nil {
-				upstream.Close()
+				_ = upstream.Close()
 				t.Error(err)
 				return
 			}
 			connects.Add(1)
 			_, _ = io.WriteString(downstream, "HTTP/1.1 200 Connection Established\r\n\r\n")
-			go func() { defer upstream.Close(); _, _ = io.Copy(upstream, buffered) }()
-			defer downstream.Close()
+			go func() {
+				defer func() { _ = upstream.Close() }()
+				_, _ = io.Copy(upstream, buffered)
+			}()
+			defer func() { _ = downstream.Close() }()
 			_, _ = io.Copy(downstream, upstream)
 		}))
 		if secure {
@@ -234,7 +237,7 @@ func TestBrowserTLSConnectProxy(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if err != nil || string(body) != "proxied" || connects.Load() != 1 {
 			t.Fatalf("proxy result: %q, %v", body, err)
 		}

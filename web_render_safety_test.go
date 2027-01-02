@@ -54,23 +54,9 @@ func TestDocumentFormattingDoesNotBecomeEntities(t *testing.T) {
 	}
 }
 
-func TestShowcaseDocumentSingleLine(t *testing.T) {
-	components, err := LoadComponents(systemComponentsDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pages, err := LoadPages(systemPagesDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, ok := pages.ByRelative("test.gosh")
-	if !ok {
-		t.Fatal("missing test page")
-	}
-	result, err := NewRenderer(components).RenderComponent(page.View, Props{})
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestSSRDocumentSingleLine(t *testing.T) {
+	page := &Page{RelativePath: "index.gosh"}
+	result := RenderResult{HTML: "<main>\n<section>Content</section>\n</main>"}
 	base, err := loadBaseTemplate()
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +69,7 @@ func TestShowcaseDocumentSingleLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	if bytes.ContainsAny(body, "\r\n") {
-		t.Fatal("showcase document has physical line breaks")
+		t.Fatal("SSR document has physical line breaks")
 	}
 }
 

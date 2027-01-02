@@ -55,7 +55,7 @@ func TestClientRetryPreservesFinalResponse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			body, err := io.ReadAll(resp.Body)
 			if err != nil || string(body) != "upstream reason" || resp.StatusCode != status {
 				t.Fatalf("lost response: %q, %v", body, err)
@@ -81,7 +81,7 @@ func TestClientBreakerPreservesLastResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, err := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if err != nil || string(body) != "rate limited" || attempts != 5 {
 		t.Fatalf("lost final result: attempts=%d body=%q err=%v", attempts, body, err)
 	}
@@ -106,14 +106,14 @@ func TestClientDisableCircuitBreakerBypassesSharedState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	disabled, _ := retryClient(t, rt, WithDisableCircuitBreaker(true), WithMaxRetries(5))
 	resp, err = disabled.Get(context.Background(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, err := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if err != nil || string(body) != "unavailable" || attempts != 7 {
 		t.Fatalf("disabled breaker still interfered: attempts=%d body=%q err=%v", attempts, body, err)
 	}
@@ -147,7 +147,7 @@ func TestClientUnauthorizedWithoutProxyDoesNotOpenBreaker(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 	if attempts != 2 {
 		t.Fatalf("401 was retried: %d", attempts)
@@ -159,7 +159,7 @@ func TestClientRetryReplaysRequestBody(t *testing.T) {
 	c, target := retryClient(t, func(req *http.Request) (*http.Response, error) {
 		attempts++
 		body, err := io.ReadAll(req.Body)
-		req.Body.Close()
+		_ = req.Body.Close()
 		if err != nil || string(body) != "payload" {
 			t.Errorf("attempt %d: body=%q err=%v", attempts, body, err)
 		}
@@ -169,7 +169,7 @@ func TestClientRetryReplaysRequestBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if attempts != 3 {
 		t.Fatalf("attempts=%d", attempts)
 	}
@@ -180,7 +180,7 @@ func TestClientDoesNotRetryUnreplayableBody(t *testing.T) {
 	c, target := retryClient(t, func(req *http.Request) (*http.Response, error) {
 		attempts++
 		_, _ = io.Copy(io.Discard, req.Body)
-		req.Body.Close()
+		_ = req.Body.Close()
 		return &http.Response{StatusCode: 503, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("failed"))}, nil
 	}, WithMaxRetries(5))
 	req, _ := http.NewRequest(http.MethodPost, target, io.NopCloser(strings.NewReader("stream")))
@@ -188,7 +188,7 @@ func TestClientDoesNotRetryUnreplayableBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if attempts != 1 {
 		t.Fatalf("retried consumed body: %d", attempts)
 	}

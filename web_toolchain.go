@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -24,7 +25,7 @@ type webToolDirs struct {
 	Tailwind string
 }
 
-func webToolchain() (webToolDirs, error) {
+func webToolchain() (_ webToolDirs, resultErr error) {
 	webToolsMu.Lock()
 	defer webToolsMu.Unlock()
 	files := map[string][]byte{}
@@ -109,7 +110,7 @@ func webToolchain() (webToolDirs, error) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	defer os.Remove(lock)
+	defer func() { recordWebCleanupError(&resultErr, os.Remove(lock)) }()
 	if ready() {
 		return dirs, nil
 	}
@@ -143,6 +144,12 @@ func webToolchain() (webToolDirs, error) {
 		return webToolDirs{}, err
 	}
 	return dirs, nil
+}
+
+func recordWebCleanupError(resultErr *error, cleanupErr error) {
+	if cleanupErr != nil && !errors.Is(cleanupErr, os.ErrNotExist) {
+		*resultErr = errors.Join(*resultErr, fmt.Errorf("web build cleanup: %w", cleanupErr))
+	}
 }
 
 func webToolchainYarn(dir string) (string, error) {

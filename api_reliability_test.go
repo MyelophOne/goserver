@@ -48,7 +48,7 @@ func TestGzipConcurrentBufferOwnership(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			defer gz.Close()
+			defer func() { _ = gz.Close() }()
 			body, err := io.ReadAll(gz)
 			if err != nil || string(body) != strings.Repeat(id, 25)+strings.Repeat("z", 2000) {
 				t.Errorf("mixed response for %s: %v", id, err)
@@ -70,7 +70,7 @@ func TestIdempotencyPrincipalPayloadAndAuthorization(t *testing.T) {
 	allowed := true
 	authorized := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !allowed {
-			http.Error(w, "revoked", 403)
+			http.Error(w, "revoked", http.StatusForbidden)
 			return
 		}
 		h.ServeHTTP(w, r)
@@ -175,7 +175,7 @@ func TestShutdownDrainsHTTPBeforeClosingDependencies(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		body, err := io.ReadAll(resp.Body)
 		if err != nil || string(body) != "ok" {
 			t.Errorf("drain response %q: %v", body, err)

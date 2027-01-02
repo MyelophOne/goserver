@@ -173,8 +173,8 @@ const (
 var ErrCircuitBreakerOpen = errors.New("circuit breaker is open")
 
 type CircuitBreakerOpenError struct {
-	Host  string
 	Cause error
+	Host  string
 }
 
 func (e *CircuitBreakerOpenError) Error() string {
@@ -308,13 +308,13 @@ func WithMaxConcurrentRequests(max int) ClientOption {
 }
 
 type CircuitBreaker struct {
-	lastFailureMu sync.RWMutex
 	lastFailure   error
-	lastAttempt   int64
-	state         int32
-	failures      int32
+	lastAttempt   atomic.Int64
 	MaxFailures   int
 	ResetTimeout  time.Duration
+	lastFailureMu sync.RWMutex
+	state         int32
+	failures      int32
 }
 
 func getCircuitBreaker(host string, cfg ClientConfig) *CircuitBreaker {
@@ -338,7 +338,7 @@ func (cb *CircuitBreaker) allowRequest() bool {
 	}
 
 	if state == 1 {
-		lastAttempt := atomic.LoadInt64(&cb.lastAttempt)
+		lastAttempt := cb.lastAttempt.Load()
 		if time.Since(time.Unix(0, lastAttempt)) > cb.ResetTimeout {
 			if atomic.CompareAndSwapInt32(&cb.state, 1, 2) {
 				atomic.StoreInt32(&cb.failures, 0)
@@ -363,7 +363,7 @@ func (cb *CircuitBreaker) failure(cause error) {
 	cb.lastFailureMu.Lock()
 	defer cb.lastFailureMu.Unlock()
 	cb.lastFailure = cause
-	atomic.StoreInt64(&cb.lastAttempt, time.Now().UnixNano())
+	cb.lastAttempt.Store(time.Now().UnixNano())
 	failures := atomic.AddInt32(&cb.failures, 1)
 
 	state := atomic.LoadInt32(&cb.state)
@@ -676,7 +676,7 @@ func GetCircuitBreakerStats() map[string]interface{} {
 		stats[key.(string)] = map[string]interface{}{
 			"state":       atomic.LoadInt32(&cb.state),
 			"failures":    atomic.LoadInt32(&cb.failures),
-			"lastAttempt": time.Unix(0, atomic.LoadInt64(&cb.lastAttempt)),
+			"lastAttempt": time.Unix(0, cb.lastAttempt.Load()),
 		}
 		return true
 	})

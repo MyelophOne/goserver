@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"os"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -82,8 +84,8 @@ func (c *DBStatsCollector) RecordIdleConnection() {
 	c.stats.PoolIdle.Add(1)
 }
 
-func (c *DBStatsCollector) GetStats() DBStats {
-	snapshot := DBStats{}
+func (c *DBStatsCollector) GetStats() *DBStats {
+	snapshot := &DBStats{}
 	snapshot.TotalQueries.Store(c.stats.TotalQueries.Load())
 	snapshot.SuccessfulQueries.Store(c.stats.SuccessfulQueries.Load())
 	snapshot.FailedQueries.Store(c.stats.FailedQueries.Load())
@@ -146,7 +148,7 @@ func (db *Database) GetPool() *pgxpool.Pool {
 	return db.pool
 }
 
-func (db *Database) GetStats() DBStats {
+func (db *Database) GetStats() *DBStats {
 	return db.stats.GetStats()
 }
 
@@ -626,6 +628,11 @@ func (m *PoolMonitor) monitorLoop() {
 }
 
 func (m *PoolMonitor) checkPoolHealth() {
+	defer func() {
+		if value := recover(); value != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "[db pool monitor] panic: %v\n%s", value, debug.Stack())
+		}
+	}()
 	if m.pool == nil {
 		return
 	}

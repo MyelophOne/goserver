@@ -3,16 +3,16 @@ package systemlogic
 import (
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type ViewQuoteBigData struct{ Noop }
+type ViewQuoteBigData struct{ runtime.Noop }
 
-func (ViewQuoteBigData) Render(_ *Context, props Props) (Data, error) {
+func (ViewQuoteBigData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	authorName := strings.TrimSpace(props.String("authorName"))
 	authorRole := strings.TrimSpace(props.String("authorRole"))
 	avatarSrc := strings.TrimSpace(props.String("avatarSrc"))
-	return Data{
+	return runtime.Data{
 		"quoteBigText":          strings.TrimSpace(props.String("text")),
 		"quoteBigAuthorName":    authorName,
 		"quoteBigAuthorRole":    authorRole,

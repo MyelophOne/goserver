@@ -26,9 +26,9 @@ type UnusedFile struct {
 }
 
 type UnusedReport struct {
-	Version  int          `json:"version"`
 	Excluded []string     `json:"excluded"`
 	Files    []UnusedFile `json:"files"`
+	Version  int          `json:"version"`
 }
 
 const unusedReportPath = "tmp/files-unused.json"

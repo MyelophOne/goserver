@@ -70,9 +70,9 @@ func (c *Components) Names() []string {
 func (c *Components) Len() int { return len(c.names) }
 
 type ServerRef struct {
+	Handler logic.Handler
 	Path    string
 	Export  string
-	Handler logic.Handler
 }
 
 type ComponentMode string
@@ -177,9 +177,10 @@ func htmlTagEnd(document []byte, start int) int {
 			}
 			continue
 		}
-		if current == '\'' || current == '"' {
+		switch current {
+		case '\'', '"':
 			quote = current
-		} else if current == '>' {
+		case '>':
 			return i
 		}
 	}
@@ -316,36 +317,40 @@ func safeStyleDeclarations(value string) (string, bool) {
 	return strings.Join(declarations, ";"), true
 }
 
+//go:embed web/system/runtime/runtime.js
 var embeddedRuntimeJS []byte
 
+//go:embed web/system/runtime/vitals.js
 var embeddedVitalsJS []byte
 
+//go:embed web/system/runtime/websocket.js
 var embeddedWebSocketJS []byte
 
 type Component struct {
+	ScriptSetup  *Block
 	Name         string
 	Path         string
 	RelativePath string
 	Source       string
 	Mode         ComponentMode
-	ServerRefs   []ServerRef
 	Layout       string
 	Head         string
 
 	TemplateSource string
-	Template       []Node
-
-	ScriptSetup *Block
-	Scripts     []Block
-	Styles      []StyleBlock
 
 	PreparedSetupSource string
-	HasRuntimeAction    bool
 
 	ScopeID string
 
-	cssOnce sync.Once
-	css     string
+	css        string
+	ServerRefs []ServerRef
+	Template   []Node
+
+	Scripts []Block
+	Styles  []StyleBlock
+
+	cssOnce          sync.Once
+	HasRuntimeAction bool
 }
 
 func (c *Component) GlobalCSS() string {
@@ -394,16 +399,16 @@ func (c *Component) CSS() string {
 }
 
 type Block struct {
-	Content string
 	Attrs   map[string]string
+	Content string
 }
 
 type StyleBlock struct {
-	Content string
 	Attrs   map[string]string
+	Content string
+	Lang    string
 	Scoped  bool
 	Module  bool
-	Lang    string
 }
 
 const (
@@ -455,26 +460,27 @@ type CommentNode struct {
 func (*CommentNode) node() {}
 
 type ElementNode struct {
-	staticFragment     string
 	contextTemplate    *stdtemplate.Template
-	contextExpressions []string
+	staticFragment     string
 	Tag                string
-	IsComponent        bool
-	SelfClosing        bool
+	IfValue            string
+	ElseIfValue        string
+	RevealClasses      string
+	contextExpressions []string
 	Attrs              []Attribute
 	Children           []Node
 
 	ScopeAttrs []string
 
-	Prepared      bool
-	HasIf         bool
-	IfValue       string
-	HasElseIf     bool
-	ElseIfValue   string
-	HasElse       bool
-	IsSlot        bool
-	IsClientOnly  bool
-	RevealClasses string
+	IsComponent bool
+	SelfClosing bool
+
+	Prepared     bool
+	HasIf        bool
+	HasElseIf    bool
+	HasElse      bool
+	IsSlot       bool
+	IsClientOnly bool
 }
 
 func (*ElementNode) node() {}
@@ -484,6 +490,11 @@ type Attribute struct {
 
 	Value string
 
+	RenderedName  string
+	ComponentProp string
+	EvalValue     string
+	StaticHTML    string
+
 	Dynamic bool
 
 	Event bool
@@ -492,12 +503,8 @@ type Attribute struct {
 
 	Boolean bool
 
-	Prepared      bool
-	RenderedName  string
-	ComponentProp string
-	EvalValue     string
-	SkipRender    bool
-	StaticHTML    string
+	Prepared   bool
+	SkipRender bool
 }
 
 func prepareTemplateMetadata(nodes []Node) {
@@ -878,10 +885,10 @@ func applyServerRender(component *Component, ctx *logic.Context, scope *Scope) e
 }
 
 type SlotContent struct {
-	Nodes   []Node
 	Scope   *Scope
 	Owner   *Component
 	RawHTML string
+	Nodes   []Node
 }
 
 var renderSequence uint64
@@ -890,11 +897,11 @@ type renderState struct {
 	renderer      *Renderer
 	used          map[string]*Component
 	logicCtx      *logic.Context
-	forceClient   bool
-	instanceSeq   uint64
+	runtimeStates map[string]Props
 	instanceSalt  string
 	scripts       []ScriptBinding
-	runtimeStates map[string]Props
+	instanceSeq   uint64
+	forceClient   bool
 }
 
 func (s *renderState) renderComponent(
@@ -934,11 +941,12 @@ type renderContext struct {
 	slot  *SlotContent
 	owner *Component
 
-	root          bool
-	forceLazy     bool
 	lazyHydration string
 
 	parentRootScopes []string
+
+	root      bool
+	forceLazy bool
 }
 
 func textNodeWhitespace(node *TextNode) bool {
@@ -1009,8 +1017,10 @@ func elementRevealClasses(element *ElementNode) string {
 }
 
 func (s *renderState) renderNodes(out *strings.Builder, nodes []Node, ctx renderContext) error {
+	var reqCtx context.Context
 	if s.logicCtx != nil && s.logicCtx.Request != nil {
-		if err := s.logicCtx.Request.Context().Err(); err != nil {
+		reqCtx = s.logicCtx.Request.Context()
+		if err := reqCtx.Err(); err != nil {
 			return err
 		}
 	}
@@ -1064,6 +1074,9 @@ func (s *renderState) renderNodes(out *strings.Builder, nodes []Node, ctx render
 			chainMatched = false
 		}
 		if err := s.renderNode(out, node, ctx); err != nil {
+			if reqCtx != nil && reqCtx.Err() != nil {
+				return reqCtx.Err()
+			}
 			s.renderer.logError("web render node: %v", err)
 		}
 	}
@@ -1715,10 +1728,10 @@ func truthy(value any) bool {
 }
 
 type Pages struct {
-	root      string
-	items     []*Page
 	NotFound  *Page
 	ErrorPage *Page
+	root      string
+	items     []*Page
 }
 
 type tenantWeb struct {
@@ -1740,9 +1753,9 @@ type Page struct {
 }
 
 type routeSegment struct {
-	kind routeSegmentKind
 	name string
 	text string
+	kind routeSegmentKind
 }
 
 type routeSegmentKind uint8
@@ -2195,16 +2208,16 @@ func applyFullscreenPreloaderData(res *RenderResult, ctx *logic.Context) {
 type GlobalInserts struct{ Head, Styles, Scripts string }
 
 type cacheEntry struct {
-	Result      RenderResult
-	Document    *cachedDocument
 	Stored      time.Time
+	Document    *cachedDocument
 	TagVersions map[string]string
+	Result      RenderResult
 }
 
 type cachedDocument struct {
+	States       map[string]Props
 	Plan         ModulePlan
 	Body         []byte
-	States       map[string]Props
 	PublicStatic bool
 }
 
@@ -2215,15 +2228,15 @@ const (
 )
 
 type renderCache struct {
-	mu               sync.RWMutex
+	flights          singleflight.Group
 	items            map[string]cacheEntry
 	revalidating     map[string]bool
-	flights          singleflight.Group
+	tags             map[string]map[string]bool
+	keyTags          map[string]map[string]bool
 	maxEntries       int
 	documentBytes    int
 	maxDocumentBytes int
-	tags             map[string]map[string]bool
-	keyTags          map[string]map[string]bool
+	mu               sync.RWMutex
 }
 
 func newRenderCache(max int) *renderCache {
@@ -2359,17 +2372,17 @@ func (c *renderCache) endRevalidate(key string) {
 }
 
 type cachedHTTPResponse struct {
-	Status int
+	Stored time.Time
 	Header http.Header
 	Body   []byte
-	Stored time.Time
+	Status int
 }
 type httpResponseCache struct {
-	mu           sync.RWMutex
+	flights      singleflight.Group
 	items        map[string]cachedHTTPResponse
 	revalidating map[string]bool
-	flights      singleflight.Group
 	maxEntries   int
+	mu           sync.RWMutex
 }
 
 func newHTTPResponseCache(max int) *httpResponseCache {
@@ -2440,20 +2453,16 @@ func writeCachedHTTP(w http.ResponseWriter, e cachedHTTPResponse, state string) 
 }
 
 type App struct {
+	runtimeState       RuntimeStateStore
+	webCache           CacheStore
+	tenantFlights      singleflight.Group
+	responder          logic.Server
 	components         *Components
 	teleports          *Components
 	pages              *Pages
 	layouts            *Components
-	config             logic.RuntimeConfig
 	renderer           *Renderer
 	base               *stdtemplate.Template
-	baseShell          documentShell
-	runtimeConfigHTML  string
-	browserWarningHTML string
-	skipLinkHTML       string
-	preloaderHTML      string
-	globalScriptsHTML  string
-	globals            GlobalInserts
 	modules            map[string]string
 	chunks             map[string]string
 	styles             map[string]string
@@ -2462,36 +2471,40 @@ type App struct {
 	scriptUsage        map[string]int
 	sourceChunks       map[string]map[string]string
 	tailwindCSS        map[string]string
+	entrySources       map[string]bool
+	routeCache         *renderCache
+	componentDataCache *renderCache
+	apiCache           *httpResponseCache
+	pagePlans          map[string]ModulePlan
+	pagePlanExpiry     map[string]time.Time
+	content            map[string]contentPage
+	tenants            map[string]*tenantWeb
+	translate          func(context.Context, string) string
+	translateLang      func(string, string) string
+	publicFileHandler  func(http.ResponseWriter, *http.Request)
+	errorRenderer      func(http.ResponseWriter, *http.Request, int, string)
+	globals            GlobalInserts
+	modulePlans        sync.Map
+	runtimeConfigHTML  string
+	browserWarningHTML string
+	skipLinkHTML       string
+	preloaderHTML      string
+	globalScriptsHTML  string
 	commonCSS          string
 	unifiedCSS         string
-	clientEntry        []byte
-	entrySources       map[string]bool
 	clientURL          string
 	vitalsURL          string
 	webSocketChunkURL  string
 	spaLoadingTemplate string
-	routeCache         *renderCache
-	componentDataCache *renderCache
-	apiCache           *httpResponseCache
-	runtimeState       RuntimeStateStore
-	pagePlans          map[string]ModulePlan
-	pagePlanExpiry     map[string]time.Time
-	pagePlanOrder      []string
-	modulePlans        sync.Map
-	webCache           CacheStore
-	content            map[string]contentPage
 	baseCSS            string
-	tenantMu           sync.RWMutex
-	tenants            map[string]*tenantWeb
-	tenantFlights      singleflight.Group
-	translate          func(context.Context, string) string
-	translateLang      func(string, string) string
-	responder          logic.Server
-	publicFileHandler  func(http.ResponseWriter, *http.Request)
-	errorRenderer      func(http.ResponseWriter, *http.Request, int, string)
-	mu                 sync.Mutex
-	siteSearchMu       sync.RWMutex
+	baseShell          documentShell
+	clientEntry        []byte
+	pagePlanOrder      []string
 	siteSearchIndex    []siteSearchDocument
+	config             logic.RuntimeConfig
+	tenantMu           sync.RWMutex
+	siteSearchMu       sync.RWMutex
+	mu                 sync.Mutex
 }
 
 type contentPage struct{ Title, Description, Image, HTML string }
@@ -2551,13 +2564,13 @@ func withGeneratedJSBanner(body []byte) []byte {
 }
 
 type actionRequest struct {
+	Fields   map[string]any `json:"fields,omitempty"`
 	Kind     string         `json:"kind"`
 	Name     string         `json:"name"`
 	Action   string         `json:"action"`
 	Instance string         `json:"instance"`
 	State    string         `json:"state"`
 	URL      string         `json:"url"`
-	Fields   map[string]any `json:"fields,omitempty"`
 }
 
 const (
@@ -2577,16 +2590,16 @@ type trustedRuntimeStateStore interface {
 }
 
 type runtimeStateStore struct {
-	mu        sync.Mutex
+	nextPrune time.Time
 	entries   map[string]runtimeStateEntry
 	order     []string
-	nextPrune time.Time
+	mu        sync.Mutex
 }
 
 type runtimeStateEntry struct {
-	owner   string
-	props   Props
 	expires time.Time
+	props   Props
+	owner   string
 }
 
 func newRuntimeStateStore() *runtimeStateStore {
@@ -2869,8 +2882,7 @@ func replaceCachedDocumentMarkers(body []byte, replacements map[string]string) [
 			return append(out, body[at:]...)
 		}
 		endAt += at + len(markerPrefix) + 2
-		marker := string(body[at:endAt])
-		if replacement, ok := replacements[marker]; ok {
+		if replacement, ok := replacements[string(body[at:endAt])]; ok {
 			out = append(out, replacement...)
 		} else {
 			out = append(out, body[at:endAt]...)
@@ -2898,11 +2910,8 @@ func templateDefault(fallback, value any) any {
 	if value == nil {
 		return fallback
 	}
-	switch v := value.(type) {
-	case string:
-		if strings.TrimSpace(v) == "" {
-			return fallback
-		}
+	if v, ok := value.(string); ok && strings.TrimSpace(v) == "" {
+		return fallback
 	}
 	return value
 }
@@ -4637,14 +4646,14 @@ func publicCacheControl(rule logic.RouteRule) string {
 }
 
 type renderFlightResult struct {
-	result RenderResult
 	err    error
+	result RenderResult
 }
 
 type sharedRenderCacheEntry struct {
-	Result      RenderResult      `json:"result"`
 	Stored      time.Time         `json:"stored"`
 	TagVersions map[string]string `json:"tagVersions,omitempty"`
+	Result      RenderResult      `json:"result"`
 }
 
 func webRouteCacheKey(r *http.Request) string {
@@ -4682,7 +4691,6 @@ func (a *App) webCacheTagVersions(ctx context.Context, tags []string) map[string
 			}
 		}
 		versions[tag] = "0"
-		_ = a.webCache.Set(ctx, webTagVersionKey(tag), "0", 365*24*time.Hour)
 	}
 	return versions
 }
@@ -4736,7 +4744,7 @@ func (a *App) invalidateSharedRenderTags(ctx context.Context, tags []string) {
 	}
 	for _, tag := range tags {
 		if tag != "" {
-			_ = a.webCache.Set(ctx, webTagVersionKey(tag), strconv.FormatInt(time.Now().UnixNano(), 36), 365*24*time.Hour)
+			_ = a.webCache.Set(ctx, webTagVersionKey(tag), rand.Text(), 365*24*time.Hour)
 		}
 	}
 }
@@ -4794,7 +4802,7 @@ func (a *App) renderPageCached(r *http.Request, page *Page, params map[string]an
 						a.sharedRenderSet(context.Background(), sharedKey, res, ttl, swr)
 					}
 				})
-				go task()
+				go guardPanic(nil, "web route revalidation", task)
 			}
 			_ = logic.CallHook(logic.HookServerCacheStale, &logic.HookPayload{App: logic.UseApp(), Key: key, Data: "route"})
 			return ent.Result, "stale", nil
@@ -4808,13 +4816,13 @@ func (a *App) renderPageCached(r *http.Request, page *Page, params map[string]an
 			for k, v := range params {
 				paramsCopy[k] = v
 			}
-			go logic.BindBackgroundApp(func() {
+			go guardPanic(nil, "web route revalidation", logic.BindBackgroundApp(func() {
 				defer a.routeCache.endRevalidate(key)
 				if fresh, err := a.renderPage(clone, page, paramsCopy); err == nil {
 					a.setRouteCache(context.Background(), key, fresh)
 					a.sharedRenderSet(context.Background(), sharedKey, fresh, ttl, swr)
 				}
-			})()
+			}))
 		}
 		return res, state, nil
 	}
@@ -4883,6 +4891,9 @@ func (a *App) pageHandler(w http.ResponseWriter, r *http.Request) {
 	publicStatic := hasRouteRule && rule.PublicStatic
 	streamDocument := a.ssrStreamEnabled(rule, hasRouteRule)
 	result, cacheState, err := a.renderPageCached(r, page, params)
+	if r.Context().Err() != nil {
+		return
+	}
 	renderedAt := time.Now()
 	if err != nil {
 		logic.SetError(err)
@@ -5371,7 +5382,7 @@ func runAction(view *Component, ctx *logic.Context, action string, props Props) 
 
 func (a *App) actionHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", 405)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	if r.Header.Get("X-Runtime") != "1" || r.Header.Get("X-GOSH-Runtime") != "action" {
@@ -5491,7 +5502,7 @@ func (a *App) actionHandler(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) lazyHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", 405)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	var req actionRequest
@@ -5930,7 +5941,7 @@ func (a *App) serveServerRoute(route logic.Route, w http.ResponseWriter, r *http
 						a.apiCache.set(key, fresh)
 					}
 				})
-				go task()
+				go guardPanic(nil, "web API revalidation", task)
 			}
 			_ = logic.CallHook(logic.HookServerCacheStale, &logic.HookPayload{App: logic.UseApp(), Key: key, Data: "api"})
 			writeCachedHTTP(w, ent, "stale")
@@ -5983,15 +5994,16 @@ func (a *App) serveContentResource(w http.ResponseWriter, r *http.Request) bool 
 	path := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(r.URL.Path)), "/")
 	root := ""
 	relative := ""
-	if strings.HasPrefix(path, "content/") {
+	switch {
+	case strings.HasPrefix(path, "content/"):
 		root, relative = systemContentDir, strings.TrimPrefix(path, "content/")
-	} else if strings.HasPrefix(path, "tenants/") {
+	case strings.HasPrefix(path, "tenants/"):
 		parts := strings.Split(path, "/")
 		if len(parts) < 4 || parts[0] != "tenants" || parts[2] != "content" || !safeTenantID(parts[1]) || tenantIDFromRequest(r) != parts[1] {
 			return false
 		}
 		root, relative = filepath.Join(tenantRootDir, parts[1], "content"), strings.Join(parts[3:], "/")
-	} else {
+	default:
 		return false
 	}
 	if relative == "" || strings.EqualFold(filepath.Ext(relative), ".md") {
@@ -6049,14 +6061,17 @@ func (a *App) registerRoutes(register func(method, path string, handler http.Han
 
 func goshAssetNotFound(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if strings.HasSuffix(r.URL.Path, ".js") {
+	switch {
+	case strings.HasSuffix(r.URL.Path, ".js"):
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	} else if strings.HasSuffix(r.URL.Path, ".css") {
+	case strings.HasSuffix(r.URL.Path, ".css"):
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-	} else {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	default:
+		http.NotFound(w, r)
+		return
 	}
-	http.Error(w, "GOSH internal asset not found", http.StatusNotFound)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusNotFound)
 }
 
 func addServerRoute(s *Server, method, path string, handler http.HandlerFunc) {

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -49,22 +50,33 @@ func TestMaintenanceModeDoesNotWriteBodyForHead(t *testing.T) {
 
 func TestMaintenanceModeRefreshesFromSiblingFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "maintenance")
-	mode := newMaintenanceModeAt(Config{MaintenanceCheckInterval: time.Nanosecond}, path)
-	if mode.enabled() {
-		t.Fatal("missing maintenance file must disable maintenance mode")
-	}
-	if err := os.WriteFile(path, []byte("enabled"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if !mode.enabled() {
-		t.Fatal("maintenance file must enable maintenance mode")
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if mode.enabled() {
-		t.Fatal("removing maintenance file must disable maintenance mode")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		const interval = 5 * time.Second
+		mode := newMaintenanceModeAt(Config{MaintenanceCheckInterval: interval}, path)
+		if mode.enabled() {
+			t.Fatal("missing maintenance file must disable maintenance mode")
+		}
+		if err := os.WriteFile(path, []byte("enabled"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if mode.enabled() {
+			t.Fatal("maintenance state changed before the refresh interval")
+		}
+		time.Sleep(interval)
+		if !mode.enabled() {
+			t.Fatal("maintenance file must enable maintenance mode")
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if !mode.enabled() {
+			t.Fatal("maintenance state changed before the refresh interval")
+		}
+		time.Sleep(interval)
+		if mode.enabled() {
+			t.Fatal("removing maintenance file must disable maintenance mode")
+		}
+	})
 }
 
 func TestMaintenanceModeBypassToken(t *testing.T) {

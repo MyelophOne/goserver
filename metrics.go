@@ -1,6 +1,8 @@
 package goserver
 
 import (
+	"bufio"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ type metricsWriter struct {
 
 type statusWriter struct {
 	http.ResponseWriter
+	hijacked    net.Conn
 	status      int
 	wroteHeader bool
 }
@@ -22,16 +25,16 @@ func newStatusWriter(w http.ResponseWriter) *statusWriter {
 }
 
 func (w *statusWriter) WriteHeader(status int) {
-	if status >= 100 && status < 200 {
+	if status >= 100 && status < 200 && status != http.StatusSwitchingProtocols {
 		w.ResponseWriter.WriteHeader(status)
 		return
 	}
 	if w.wroteHeader {
 		return
 	}
+	w.ResponseWriter.WriteHeader(status)
 	w.status = status
 	w.wroteHeader = true
-	w.ResponseWriter.WriteHeader(status)
 }
 
 func (w *statusWriter) Write(data []byte) (int, error) {
@@ -51,6 +54,20 @@ func (w *statusWriter) Flush() {
 }
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, rw, err := http.NewResponseController(w.ResponseWriter).Hijack()
+	if err == nil {
+		w.hijacked = conn
+	}
+	return conn, rw, err
+}
+
+func (w *statusWriter) DisableGzip() {
+	if disabler, ok := w.ResponseWriter.(interface{ DisableGzip() }); ok {
+		disabler.DisableGzip()
+	}
+}
 
 func (mw *metricsWriter) WriteHeader(statusCode int) {
 	if mw.isStream != nil && isStreamResponse(mw) {

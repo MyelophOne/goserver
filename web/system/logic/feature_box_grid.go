@@ -4,14 +4,14 @@ import (
 	"fmt"
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type ViewFeatureBoxGridData struct{ Noop }
+type ViewFeatureBoxGridData struct{ runtime.Noop }
 
-type ViewFeatureBoxData struct{ Noop }
+type ViewFeatureBoxData struct{ runtime.Noop }
 
-func (ViewFeatureBoxGridData) Render(_ *Context, props Props) (Data, error) {
+func (ViewFeatureBoxGridData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	columns := props.Int("columns")
 	if columns < 2 || columns > 4 {
 		columns = 3
@@ -20,7 +20,7 @@ func (ViewFeatureBoxGridData) Render(_ *Context, props Props) (Data, error) {
 	if iconSize < 12 || iconSize > 128 {
 		iconSize = 42
 	}
-	return Data{
+	return runtime.Data{
 		"featureGridStyle":     fmt.Sprintf("--view-feature-box-columns:%d;--view-feature-box-icon-size:%dpx", columns, iconSize),
 		"featureGridVertical":  props.Bool("vertical"),
 		"featureGridDescAlign": buttonOption(props.String("descAlign"), "left", "left", "center", "right", "justify"),
@@ -28,10 +28,10 @@ func (ViewFeatureBoxGridData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (ViewFeatureBoxData) Render(_ *Context, props Props) (Data, error) {
+func (ViewFeatureBoxData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	href := strings.TrimSpace(props.String("to"))
 	icon, title, description := strings.TrimSpace(props.String("icon")), strings.TrimSpace(props.String("title")), strings.TrimSpace(props.String("description"))
-	return Data{
+	return runtime.Data{
 		"featureBoxHref":           href,
 		"featureBoxIsLink":         href != "",
 		"featureBoxIsDiv":          href == "",

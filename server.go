@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"html/template"
 	"log"
 	"net"
@@ -17,8 +18,6 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
-
-	"golang.org/x/net/http2"
 )
 
 type Middleware func(http.Handler) http.Handler
@@ -31,39 +30,47 @@ type ServerStats struct {
 	Errors5xx         int64
 }
 
+type serverStats struct {
+	startTime         time.Time
+	activeConnections atomic.Int64
+	totalRequests     atomic.Int64
+	errors4xx         atomic.Int64
+	errors5xx         atomic.Int64
+}
+
 type Server struct {
-	stats           ServerStats
-	connPool        sync.Pool
-	fileServer      http.Handler
-	Cache           CacheStore
-	ownedCache      *HybridCache
-	srv             *http.Server
-	router          *Router
-	notFoundHandler http.HandlerFunc
-	errorHandler    http.HandlerFunc
-	Logger          *log.Logger
-	errorTmpl       *template.Template
-	ErrorNotifier   func(statusCode int, r *http.Request, message string)
-	wsHub           *WebSocketHub
-	wsAuthorize     func(*http.Request) error
-	I18n            *I18n
-	JWT             *JWTManager
-	Cron            *CronManager
-	addr            string
-	wsPort          string
-	ResponseMode    string
-	middlewares     []Middleware
-	Config          Config
-	backgroundWg    sync.WaitGroup
+	connPool         sync.Pool
+	fileServer       http.Handler
+	Cache            CacheStore
+	ownedCache       *HybridCache
+	srv              *http.Server
+	router           *Router
+	notFoundHandler  http.HandlerFunc
+	errorHandler     http.HandlerFunc
+	Logger           *log.Logger
+	errorTmpl        *template.Template
+	ErrorNotifier    func(statusCode int, r *http.Request, message string)
+	wsHub            *WebSocketHub
+	wsAuthorize      func(*http.Request) error
+	I18n             *I18n
+	JWT              *JWTManager
+	Cron             *CronManager
+	web              *WebApp
+	shedderSemaphore chan struct{}
+	addr             string
+	wsPort           string
+	ResponseMode     string
+	middlewares      []Middleware
+	stats            serverStats
+	Config           Config
+	backgroundWg     sync.WaitGroup
+	cpuQuota         float64
+	webMu            sync.RWMutex
+
+	shedderOnce     sync.Once
 	workMu          sync.Mutex
 	stopping        bool
-	webMu           sync.RWMutex
-	web             *WebApp
-	cpuQuota        float64
 	cpuQuotaDefined bool
-
-	shedderOnce      sync.Once
-	shedderSemaphore chan struct{}
 }
 
 func NewServer(addr string) *Server {
@@ -82,8 +89,8 @@ func NewServer(addr string) *Server {
 		fileServer:  http.FileServer(http.FS(publicAssetsFS("./assets"))),
 		middlewares: make([]Middleware, 0),
 		Logger:      log.New(logWriter, "[goserver] ", log.LstdFlags),
-		stats: ServerStats{
-			StartTime: time.Now(),
+		stats: serverStats{
+			startTime: time.Now(),
 		},
 		connPool: sync.Pool{
 			New: func() interface{} {
@@ -113,22 +120,21 @@ func NewServer(addr string) *Server {
 	s.JWT = NewJWTManager(s.Config.JWTSecret)
 
 	s.srv.Handler = s.router
-	h2s := &http2.Server{
-		MaxConcurrentStreams:         1000,
-		MaxReadFrameSize:             1 << 20,
-		PermitProhibitedCipherSuites: false,
-		IdleTimeout:                  s.Config.IdleTimeout,
-		PingTimeout:                  s.Config.PingTimeout,
-		WriteByteTimeout:             s.Config.WriteByteTimeout,
-		CountError:                   nil,
-	}
-
-	if err := http2.ConfigureServer(s.srv, h2s); err != nil {
-		s.Logger.Printf("configure HTTP/2 server: %v", err)
-		panic(err)
-	}
+	configureHTTPProtocols(s.srv, s.Config)
 
 	return s
+}
+
+func configureHTTPProtocols(srv *http.Server, cfg Config) {
+	srv.Protocols = new(http.Protocols)
+	srv.Protocols.SetHTTP1(true)
+	srv.Protocols.SetHTTP2(true)
+	srv.HTTP2 = &http.HTTP2Config{
+		MaxConcurrentStreams: 1000,
+		MaxReadFrameSize:     1 << 20,
+		PingTimeout:          cfg.PingTimeout,
+		WriteByteTimeout:     cfg.WriteByteTimeout,
+	}
 }
 
 func normalizeServerAddr(addr string) string {
@@ -184,11 +190,11 @@ func (g *RouteGroup) Use(m Middleware) {
 
 func (s *Server) GetStats() ServerStats {
 	return ServerStats{
-		ActiveConnections: atomic.LoadInt64(&s.stats.ActiveConnections),
-		TotalRequests:     atomic.LoadInt64(&s.stats.TotalRequests),
-		Errors4xx:         atomic.LoadInt64(&s.stats.Errors4xx),
-		Errors5xx:         atomic.LoadInt64(&s.stats.Errors5xx),
-		StartTime:         s.stats.StartTime,
+		ActiveConnections: s.stats.activeConnections.Load(),
+		TotalRequests:     s.stats.totalRequests.Load(),
+		Errors4xx:         s.stats.errors4xx.Load(),
+		Errors5xx:         s.stats.errors5xx.Load(),
+		StartTime:         s.stats.startTime,
 	}
 }
 
@@ -201,7 +207,7 @@ func (s *Server) Start() error {
 
 	cpuInfo := ""
 	if s.cpuQuotaDefined {
-		cpuInfo = ", CPU quota: " + strconv.FormatFloat(s.cpuQuota, 'f', -1, 2)
+		cpuInfo = ", CPU quota: " + strconv.FormatFloat(s.cpuQuota, 'f', -1, 64)
 	}
 	s.Logger.Printf("%s server (ver: %s, %d CPU cores%s) starting on %s with config: %s",
 		AppEnv, AppVersion, runtime.GOMAXPROCS(0), cpuInfo, s.addr, s.startupConfig())
@@ -249,7 +255,7 @@ func (s *Server) Start() error {
 			oldHTTP := currentHTTP
 			currentHTTP = newHTTP
 
-			go func() {
+			go guardPanic(s.Logger, "old server shutdown", func() {
 				ctx, cancel := context.WithTimeout(context.Background(), s.Config.ShutdownTimeout)
 				defer cancel()
 
@@ -258,7 +264,7 @@ func (s *Server) Start() error {
 					s.Logger.Printf("old server shutdown error: %v", err)
 				}
 				s.Logger.Println("old server stopped gracefully")
-			}()
+			})
 
 			s.Logger.Println("reload completed successfully")
 		}
@@ -284,12 +290,14 @@ func (s *Server) startupConfig() string {
 }
 
 func (s *Server) bootServer(cfg Config) (*http.Server, net.Listener, error) {
+	var handler http.Handler
+	if failure := catchPanic(func() { handler = s.buildHandler(cfg) }); failure != nil {
+		return nil, nil, fmt.Errorf("build request handler: %w", failure)
+	}
 	ln, err := newOptimizedListener(s.addr)
 	if err != nil {
 		return nil, nil, err
 	}
-
-	handler := s.buildHandler(cfg)
 
 	cop := http.NewCrossOriginProtection()
 	mainHandler := cop.Handler(handler)
@@ -297,37 +305,38 @@ func (s *Server) bootServer(cfg Config) (*http.Server, net.Listener, error) {
 	finalHandler := mainHandler
 
 	if s.wsHub != nil {
-		next := mainHandler
+		webSocketHandler := s.RecoveryMiddleware(s.errorHandler)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if s.wsAuthorize != nil {
+				if err := s.wsAuthorize(r); err != nil {
+					s.rejectRequest(w, r, http.StatusUnauthorized, "WebSocket unauthorized")
+					return
+				}
+			}
+			origin := r.Header.Get("Origin")
 
+			if origin != "" {
+				if !isValidOrigin(origin, r.Host) {
+					s.rejectRequest(w, r, http.StatusForbidden, "Origin not allowed")
+					s.Logger.Printf("WS blocked bad origin: %s", origin)
+					return
+				}
+			}
+
+			s.wsHub.HandleWebSocket(w, r)
+		}))
 		finalHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/ws" {
-				if s.wsAuthorize != nil {
-					if err := s.wsAuthorize(r); err != nil {
-						s.rejectRequest(w, r, http.StatusUnauthorized, "WebSocket unauthorized")
-						return
-					}
-				}
-				origin := r.Header.Get("Origin")
-
-				if origin != "" {
-					if !isValidOrigin(origin, r.Host) {
-						s.rejectRequest(w, r, http.StatusForbidden, "Origin not allowed")
-						s.Logger.Printf("WS blocked bad origin: %s", origin)
-						return
-					}
-				}
-
+				response := newStatusWriter(w)
 				defer func() {
-					if rec := recover(); rec != nil {
-						atomic.AddInt64(&s.stats.Errors5xx, 1)
-						s.Logger.Printf("ws panic recovered: %v", rec)
+					if response.status >= 500 {
+						s.stats.errors5xx.Add(1)
 					}
 				}()
-				s.wsHub.HandleWebSocket(w, r)
+				webSocketHandler.ServeHTTP(response, r)
 				return
 			}
 
-			next.ServeHTTP(w, r)
+			mainHandler.ServeHTTP(w, r)
 		})
 	}
 
@@ -343,27 +352,14 @@ func (s *Server) bootServer(cfg Config) (*http.Server, net.Listener, error) {
 	}
 
 	srv.SetKeepAlivesEnabled(true)
+	configureHTTPProtocols(srv, cfg)
 
-	h2s := &http2.Server{
-		MaxConcurrentStreams:         1000,
-		MaxReadFrameSize:             1 << 20,
-		PermitProhibitedCipherSuites: false,
-		IdleTimeout:                  cfg.IdleTimeout,
-		PingTimeout:                  cfg.PingTimeout,
-		WriteByteTimeout:             cfg.WriteByteTimeout,
-		CountError:                   nil,
-	}
-	if err := http2.ConfigureServer(srv, h2s); err != nil {
-		s.Logger.Printf("configure HTTP/2 server: %v", err)
-		panic(err)
-	}
-
-	go func() {
+	go guardPanic(s.Logger, "HTTP serve", func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			atomic.AddInt64(&s.stats.Errors5xx, 1)
+			s.stats.errors5xx.Add(1)
 			s.Logger.Printf("server error: %v", err)
 		}
-	}()
+	})
 
 	return srv, ln, nil
 }
@@ -380,25 +376,32 @@ func (s *Server) buildHandler(cfg Config) http.Handler {
 	maintenance := newMaintenanceMode(cfg)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		response := newStatusWriter(w)
+		tracked := false
+		defer func() {
+			if !tracked {
+				return
+			}
+			defer s.backgroundWg.Done()
+			switch {
+			case response.status >= 400 && response.status < 500:
+				s.stats.errors4xx.Add(1)
+			case response.status >= 500:
+				s.stats.errors5xx.Add(1)
+			}
+		}()
+		defer s.recoverRequest(response, r, s.errorHandler)
+
 		if maintenance.enabled() && !maintenance.allows(r) {
-			serveMaintenance(w, r)
+			serveMaintenance(response, r)
 			return
 		}
 		if !s.beginWork() {
-			http.Error(w, "Server shutting down", http.StatusServiceUnavailable)
+			http.Error(response, "Server shutting down", http.StatusServiceUnavailable)
 			return
 		}
-		defer s.backgroundWg.Done()
-		atomic.AddInt64(&s.stats.TotalRequests, 1)
-		response := newStatusWriter(w)
-		defer func() {
-			switch {
-			case response.status >= 400 && response.status < 500:
-				atomic.AddInt64(&s.stats.Errors4xx, 1)
-			case response.status >= 500:
-				atomic.AddInt64(&s.stats.Errors5xx, 1)
-			}
-		}()
+		tracked = true
+		s.stats.totalRequests.Add(1)
 
 		if len(r.URL.String()) > cfg.MaxURLLength {
 			s.rejectRequest(response, r, http.StatusRequestURITooLong, "URL too long")
@@ -435,13 +438,19 @@ func (s *Server) compileMiddlewareChain(final http.Handler) http.Handler {
 }
 
 func (s *Server) newConnStateCallback(cfg Config) func(net.Conn, http.ConnState) {
-	var activeConns int64
+	var activeConns atomic.Int64
 
 	return func(c net.Conn, cs http.ConnState) {
+		defer func() {
+			if value := recover(); value != nil {
+				reportPanic(s.Logger, "HTTP connection state", capturePanic(value))
+				guardPanic(s.Logger, "HTTP connection close", func() { _ = c.Close() })
+			}
+		}()
 		switch cs {
 		case http.StateNew:
-			current := atomic.AddInt64(&activeConns, 1)
-			atomic.AddInt64(&s.stats.ActiveConnections, 1)
+			current := activeConns.Add(1)
+			s.stats.activeConnections.Add(1)
 
 			if current > cfg.MaxConnections {
 				if current%100 == 0 {
@@ -469,8 +478,8 @@ func (s *Server) newConnStateCallback(cfg Config) func(net.Conn, http.ConnState)
 			}
 
 		case http.StateHijacked, http.StateClosed:
-			atomic.AddInt64(&activeConns, -1)
-			atomic.AddInt64(&s.stats.ActiveConnections, -1)
+			activeConns.Add(-1)
+			s.stats.activeConnections.Add(-1)
 		}
 	}
 }

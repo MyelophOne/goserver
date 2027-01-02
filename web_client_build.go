@@ -159,7 +159,7 @@ func clientPluginSourceFiles() ([]clientSource, error) {
 	return clientSourceFiles(systemClientPluginsDir)
 }
 
-func BuildClientEntry(sharedSources map[string]string) ([]byte, error) {
+func BuildClientEntry(sharedSources map[string]string) (_ []byte, resultErr error) {
 	bin, err := clientToolBinary()
 	if err != nil {
 		return nil, err
@@ -176,7 +176,7 @@ func BuildClientEntry(sharedSources map[string]string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(sourceRoot)
+	defer func() { recordWebCleanupError(&resultErr, os.RemoveAll(sourceRoot)) }()
 	for i := range stores {
 		stores[i].path = filepath.Join(sourceRoot, sourcePath(stores[i].path))
 	}
@@ -190,14 +190,6 @@ func BuildClientEntry(sharedSources map[string]string) ([]byte, error) {
 	workDir := sourceRoot
 	entry := filepath.Join(workDir, ".myelophone-entry.mjs")
 	output := filepath.Join(workDir, ".myelophone-entry.js")
-	defer os.Remove(entry)
-	defer os.Remove(output)
-	sharedModulePaths := make([]string, 0, len(sharedSources))
-	defer func() {
-		for _, path := range sharedModulePaths {
-			_ = os.Remove(path)
-		}
-	}()
 
 	var b strings.Builder
 	runtimePath := filepath.Join(sourceRoot, sourcePath(filepath.Join(systemRuntimeDir, "runtime.js")))
@@ -218,8 +210,7 @@ func BuildClientEntry(sharedSources map[string]string) ([]byte, error) {
 		if err := os.WriteFile(modulePath, []byte(sharedSources[id]), 0o644); err != nil {
 			return nil, fmt.Errorf("write shared client module %s: %w", id, err)
 		}
-		sharedModulePaths = append(sharedModulePaths, modulePath)
-		b.WriteString(fmt.Sprintf("import * as M%d from %s;\n", i, strconv.Quote("./"+filepath.Base(modulePath))))
+		fmt.Fprintf(&b, "import * as M%d from %s;\n", i, strconv.Quote("./"+filepath.Base(modulePath)))
 	}
 	for i, store := range stores {
 		rel, _ := filepath.Rel(workDir, store.path)
@@ -227,7 +218,7 @@ func BuildClientEntry(sharedSources map[string]string) ([]byte, error) {
 		if !strings.HasPrefix(rel, "./") && !strings.HasPrefix(rel, "../") {
 			rel = "./" + rel
 		}
-		b.WriteString(fmt.Sprintf("import * as S%d from %s;\n", i, strconv.Quote(rel)))
+		fmt.Fprintf(&b, "import * as S%d from %s;\n", i, strconv.Quote(rel))
 	}
 	for i, plugin := range plugins {
 		rel, _ := filepath.Rel(workDir, plugin.path)
@@ -235,7 +226,7 @@ func BuildClientEntry(sharedSources map[string]string) ([]byte, error) {
 		if !strings.HasPrefix(rel, "./") && !strings.HasPrefix(rel, "../") {
 			rel = "./" + rel
 		}
-		b.WriteString(fmt.Sprintf("import * as P%d from %s;\n", i, strconv.Quote(rel)))
+		fmt.Fprintf(&b, "import * as P%d from %s;\n", i, strconv.Quote(rel))
 	}
 	b.WriteString("window._gosh = window._gosh || {}; window._gosh.createStore = createStore; window.__GOSH_PENDING_STORES__ = [];\n")
 	if workerURL != "" {
@@ -249,12 +240,12 @@ func BuildClientEntry(sharedSources map[string]string) ([]byte, error) {
 			}
 			b.WriteString(strconv.Quote(id))
 			b.WriteByte(':')
-			b.WriteString(fmt.Sprintf("M%d", i))
+			fmt.Fprintf(&b, "M%d", i)
 		}
 		b.WriteString("});\n")
 	}
 	for i, store := range stores {
-		b.WriteString(fmt.Sprintf("window.__GOSH_PENDING_STORES__.push({name:%s, store:S%d.store, sync:S%d.sync ?? false, session:S%d.session ?? null, setup:S%d.setup});\n", strconv.Quote(store.name), i, i, i, i))
+		fmt.Fprintf(&b, "window.__GOSH_PENDING_STORES__.push({name:%s, store:S%d.store, sync:S%d.sync ?? false, session:S%d.session ?? null, setup:S%d.setup});\n", strconv.Quote(store.name), i, i, i, i)
 	}
 	if len(plugins) == 0 {
 		b.WriteString("window._gosh.start();\n")
@@ -264,7 +255,7 @@ func BuildClientEntry(sharedSources map[string]string) ([]byte, error) {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			b.WriteString(fmt.Sprintf("(typeof P%d.setup==='function'?Promise.resolve(P%d.setup(window._gosh)):Promise.resolve())", i, i))
+			fmt.Fprintf(&b, "(typeof P%d.setup==='function'?Promise.resolve(P%d.setup(window._gosh)):Promise.resolve())", i, i)
 		}
 		b.WriteString("]).then(function(){window._gosh.start();}).catch(function(e){console.error('[_gosh plugin]',e);});\n")
 	}
@@ -287,7 +278,7 @@ func BuildClientEntry(sharedSources map[string]string) ([]byte, error) {
 	return os.ReadFile(output)
 }
 
-func BuildRouteClientChunk(sources map[string]string) ([]byte, error) {
+func BuildRouteClientChunk(sources map[string]string) (_ []byte, resultErr error) {
 	if len(sources) == 0 {
 		return nil, fmt.Errorf("route client chunk has no modules")
 	}
@@ -305,12 +296,12 @@ func BuildRouteClientChunk(sources map[string]string) ([]byte, error) {
 	}
 	sort.Strings(ids)
 	tag := hashText(strings.Join(ids, ","))
-	workDir, err := webBuildTemp("route-")
+	tmpDir, err := webBuildTemp("route-")
 	if err != nil {
 		return nil, fmt.Errorf("resolve route client build directory: %w", err)
 	}
-	defer os.RemoveAll(workDir)
-	workDir, err = filepath.Abs(workDir)
+	defer func() { recordWebCleanupError(&resultErr, os.RemoveAll(tmpDir)) }()
+	workDir, err := filepath.Abs(tmpDir)
 	if err != nil {
 		return nil, err
 	}
@@ -334,11 +325,6 @@ func BuildRouteClientChunk(sources map[string]string) ([]byte, error) {
 	b.WriteString("};\n")
 	if err := os.WriteFile(entry, []byte(b.String()), 0o644); err != nil {
 		return nil, err
-	}
-	defer os.Remove(entry)
-	defer os.Remove(output)
-	for i := range ids {
-		defer os.Remove(filepath.Join(workDir, ".gosh-route-"+tag+"-"+strconv.Itoa(i)+".mjs"))
 	}
 	tools, err := webToolchain()
 	if err != nil {

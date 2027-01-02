@@ -7,13 +7,13 @@ import (
 
 type ProductionBundle struct {
 	Sources     fs.FS
-	ClientEntry []byte
 	TailwindCSS map[string]string
 	FinalCSS    map[string]string
 	StyleAssets map[string]string
 	PageStyles  map[string][]string
 	RouteChunks map[string][]byte
 	RouteMaps   map[string]map[string]string
+	ClientEntry []byte
 }
 
 var productionState = struct {

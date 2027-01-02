@@ -22,11 +22,11 @@ func WithIdempotencyScope(ctx context.Context, tenant, subject string) context.C
 }
 
 type CachedResponse struct {
+	ExpiresAt   time.Time           `json:"expires_at"`
 	Headers     map[string][]string `json:"headers"`
+	Fingerprint string              `json:"fingerprint"`
 	Body        []byte              `json:"body"`
 	Status      int                 `json:"status"`
-	Fingerprint string              `json:"fingerprint"`
-	ExpiresAt   time.Time           `json:"expires_at"`
 }
 
 const maxIdempotencyResponse = 1 << 20
@@ -34,11 +34,11 @@ const maxIdempotencyResponse = 1 << 20
 var errIdempotencyResponseTooLarge = errors.New("idempotency response exceeds limit")
 
 type responseInterceptor struct {
+	err         error
 	header      http.Header
 	body        *bytes.Buffer
 	status      int
 	wroteHeader bool
-	err         error
 }
 
 func newResponseInterceptor() *responseInterceptor {

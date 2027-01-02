@@ -3,12 +3,12 @@ package systemlogic
 import (
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type ViewPartialBackgroundData struct{ Noop }
+type ViewPartialBackgroundData struct{ runtime.Noop }
 
-func (ViewPartialBackgroundData) Render(_ *Context, props Props) (Data, error) {
+func (ViewPartialBackgroundData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	background := partialBackgroundValue(props.String("background"), "transparent")
 	backgroundColor := partialBackgroundValue(props.String("backgroundColor"), "transparent")
 	style := strings.Join([]string{
@@ -31,7 +31,7 @@ func (ViewPartialBackgroundData) Render(_ *Context, props Props) (Data, error) {
 		"--partial-background-mask-repeat:" + partialBackgroundValue(props.String("maskRepeat"), "no-repeat"),
 	}, ";")
 	as := buttonOption(props.String("as"), "section", "section", "div", "article")
-	return Data{
+	return runtime.Data{
 		"partialBackgroundStyle":          style,
 		"partialBackgroundContainerSize":  LayoutSize(props.String("containerSize"), LayoutSizeContent),
 		"partialBackgroundBefore":         props.Bool("backgroundBeforeContent"),

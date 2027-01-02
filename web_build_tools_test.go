@@ -39,10 +39,16 @@ func TestProcessFinalCSS(t *testing.T) {
 	if strings.Contains(css, "--remove-me") {
 		t.Fatalf("empty custom property was not removed: %s", css)
 	}
-	app := &App{styles: map[string]string{}, finalCSS: map[string]string{}}
-	href := app.registerStyle(`.tenant { height: 40dvh; --empty: ; }`)
-	if got := app.styles[strings.TrimSuffix(strings.TrimPrefix(href, "/_gosh/style/"), ".css")]; !strings.Contains(got, "height: 40vh; height: 40dvh") || strings.Contains(got, "--empty") {
-		t.Fatalf("registered CSS did not pass the final pipeline: %q", got)
+	app := &App{
+		pages: &Pages{}, unifiedCSS: `.tenant { height: 40dvh; --empty: ; }`,
+		styles: map[string]string{}, finalCSS: map[string]string{},
+	}
+	if err := app.precompileStaticStyles(); err != nil {
+		t.Fatal(err)
+	}
+	href := app.registerStyle(`.tenant{height:40dvh;--empty:}`)
+	if got := app.styles[strings.TrimSuffix(strings.TrimPrefix(href, "/_gosh/style/"), ".css")]; !strings.Contains(got, "height:40vh;height:40dvh") || strings.Contains(got, "--empty") {
+		t.Fatalf("registered CSS did not reuse the precompiled styles: %q", got)
 	}
 }
 

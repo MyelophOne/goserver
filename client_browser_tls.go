@@ -62,12 +62,12 @@ func newBrowserTransport(allowInsecureSSRF bool) (string, *browserTransport) {
 }
 
 type browserTransport struct {
-	mu                sync.Mutex
+	initErr           error
 	clients           map[string]tlsclient.HttpClient
-	allowInsecureSSRF bool
 	rootCAs           *x509.CertPool
 	profile           profiles.ClientProfile
-	initErr           error
+	mu                sync.Mutex
+	allowInsecureSSRF bool
 }
 
 func (t *browserTransport) clientFor(p *url.URL) (tlsclient.HttpClient, error) {

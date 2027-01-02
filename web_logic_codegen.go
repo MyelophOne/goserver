@@ -231,7 +231,8 @@ func generateWebServerBindings(modulePath string) error {
 		}
 		fmt.Fprintf(&b, "\truntime %q\n)\n\nfunc init() {\n", goserverModulePath+"/web/runtime")
 		for _, route := range routes {
-			fmt.Fprintf(&b, "\truntime.RegisterServerRoute(runtime.ServerRoute{Method: http.Method%s, Path: %q, Handler: %s.%s})\n", strings.Title(strings.ToLower(route.Method)), route.Path, aliases[route.ImportPath], route.Export)
+			method := route.Method[:1] + strings.ToLower(route.Method[1:])
+			fmt.Fprintf(&b, "\truntime.RegisterServerRoute(runtime.ServerRoute{Method: http.Method%s, Path: %q, Handler: %s.%s})\n", method, route.Path, aliases[route.ImportPath], route.Export)
 		}
 		b.WriteString("}\n")
 	}

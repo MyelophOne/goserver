@@ -14,14 +14,15 @@ import (
 const maintenanceBypassHeader = "X-Goserver-Maintenance-Token"
 
 type maintenanceMode struct {
-	fallback    bool
+	lastCheck   atomic.Pointer[time.Time]
 	file        string
-	interval    time.Duration
 	bypassToken string
 
-	lastCheck    atomic.Int64
-	enabledValue atomic.Bool
+	interval time.Duration
+
 	refreshMu    sync.Mutex
+	enabledValue atomic.Bool
+	fallback     bool
 }
 
 func newMaintenanceMode(cfg Config) *maintenanceMode {
@@ -59,14 +60,12 @@ func (m *maintenanceMode) enabled() bool {
 	if m.fallback || m.file == "" {
 		return m.fallback
 	}
-	now := time.Now().UnixNano()
-	if lastCheck := m.lastCheck.Load(); lastCheck != 0 && now-lastCheck < m.interval.Nanoseconds() {
+	if lastCheck := m.lastCheck.Load(); lastCheck != nil && time.Since(*lastCheck) < m.interval {
 		return m.enabledValue.Load()
 	}
 	m.refreshMu.Lock()
 	defer m.refreshMu.Unlock()
-	now = time.Now().UnixNano()
-	if lastCheck := m.lastCheck.Load(); lastCheck != 0 && now-lastCheck < m.interval.Nanoseconds() {
+	if lastCheck := m.lastCheck.Load(); lastCheck != nil && time.Since(*lastCheck) < m.interval {
 		return m.enabledValue.Load()
 	}
 	info, err := os.Stat(m.file)
@@ -75,7 +74,8 @@ func (m *maintenanceMode) enabled() bool {
 	} else {
 		m.enabledValue.Store(!info.IsDir())
 	}
-	m.lastCheck.Store(now)
+	now := time.Now()
+	m.lastCheck.Store(&now)
 	return m.enabledValue.Load()
 }
 

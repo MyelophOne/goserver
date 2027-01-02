@@ -4,13 +4,14 @@
   "version": "1.0.0",
   "scripts": {
     "esbuild": "esbuild --version",
+    "update": "yarn upgrade-interactive",
     "self-update": "yarn set version berry",
     "lock-update": "yarn dedupe --strategy highest"
   },
   "devDependencies": {
-    "esbuild": "latest",
+    "esbuild": "^0.28.2",
     "fuse.js": "^7.5.0",
-    "zustand": "latest"
+    "zustand": "^5.1.1"
   },
   "packageManager": "yarn@4.19.0"
 }

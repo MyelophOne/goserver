@@ -14,6 +14,7 @@ vars:
   CONFIG_WEB_ENABLED:
     sh: go run ./cmd/webmode
   WEB_ENABLED: '{{if .MYELOPHONE_WEB_ENABLED}}{{.MYELOPHONE_WEB_ENABLED}}{{else}}{{.CONFIG_WEB_ENABLED}}{{end}}'
+  BOMBARDIER_FLAGS: '--http1 -t 2s -H "User-Agent: Goserver-Local-Loadtest/1.0" -H "Accept-Encoding: gzip"'
 
 tasks:
   setup:
@@ -110,14 +111,35 @@ tasks:
       - cmd: echo "Start building app with profiling..."
       - task: '{{if eq .WEB_ENABLED "true"}}web:build:profile{{end}}'
       - task: '{{if ne .WEB_ENABLED "true"}}build:server{{end}}'
-      - cmd: echo "Done! Use \"task server\" command to run it."
+      - task: report:success
+        vars: {MESSAGE: 'Build succeeded.', RUN_COMMAND: 'task server'}
   build:
     silent: true
     cmds:
       - cmd: echo "Start building app..."
       - task: '{{if eq .WEB_ENABLED "true"}}web:build{{end}}'
       - task: '{{if ne .WEB_ENABLED "true"}}build:server{{end}}'
-      - cmd: echo "Done! Use \"task server\" command to run it."
+      - task: report:success
+        vars: {MESSAGE: 'Build succeeded.', RUN_COMMAND: 'task server'}
+  report:success:
+    internal: true
+    silent: true
+    env:
+      SUCCESS_MESSAGE: '{{.MESSAGE}}'
+      SUCCESS_RUN_COMMAND: '{{.RUN_COMMAND | default ""}}'
+    cmds:
+      - |
+        if [ -t 1 ] && [ -z "$NO_COLOR" ] && [ "$TERM" != dumb ]; then
+          printf '\033[1;32m[OK] %s\033[0m\n' "$SUCCESS_MESSAGE"
+          if [ -n "$SUCCESS_RUN_COMMAND" ]; then
+            printf 'Run: \033[1;36m%s\033[0m\n' "$SUCCESS_RUN_COMMAND"
+          fi
+        else
+          printf '[OK] %s\n' "$SUCCESS_MESSAGE"
+          if [ -n "$SUCCESS_RUN_COMMAND" ]; then
+            printf 'Run: %s\n' "$SUCCESS_RUN_COMMAND"
+          fi
+        fi
   build:server:
     internal: true
     silent: true
@@ -178,7 +200,7 @@ tasks:
       - betteralign -apply ./... || true
   critic:
     cmds:
-      - go-critic check ./...
+      - go tool go-critic check ./...
   osv:
     cmds:
       - osv-scanner scan source -r .
@@ -189,18 +211,20 @@ tasks:
       - task: vet
       - task: vulncheck
       - task: osv
-      #- task: critic # temporarily commented out as it does not support go 1.27 yet
+      - task: critic
       - task: bafix
+      - task: report:success
+        vars: {MESSAGE: 'Optimization completed successfully.'}
   loadtest:
+    desc: Benchmark a load test with Bombardier
+    env:
+      BOMBARDIER_REQUESTS: '{{.N | default "500000"}}'
+      BOMBARDIER_RPS: '{{.RPS | default "3500"}}'
+      BOMBARDIER_DURATION: '{{.DURATION | default "3m"}}'
     cmds:
-      - bombardier -c 10 -d 10s http://localhost:8080
-      - bombardier -c 50 -d 15s -l http://localhost:8080
-      - bombardier -c 100 -d 15s -l http://localhost:8080
-      - bombardier -c 250 -d 15s -l http://localhost:8080
-      - bombardier -c 500 -d 15s -l http://localhost:8080
-      - bombardier -c 1000 -d 15s -l http://localhost:8080
-      - bombardier -c 2000 -d 15s -l http://localhost:8080
-      - bombardier -c 250 -d 3m -l http://localhost:8080
+      - bombardier {{.BOMBARDIER_FLAGS}} -c 100 -n "$BOMBARDIER_REQUESTS" -l http://localhost:8080
+      - bombardier {{.BOMBARDIER_FLAGS}} -c 100 -n "$BOMBARDIER_REQUESTS" -l http://localhost:8080/healthz
+      - bombardier {{.BOMBARDIER_FLAGS}} -c 100 -r "$BOMBARDIER_RPS" -d "$BOMBARDIER_DURATION" -l http://localhost:8080
   analyze-web:
     deps: [build]
     cmds:

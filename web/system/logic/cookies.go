@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
 var cookieCategories = map[string]bool{"necessary": true, "analytics": true, "marketing": true, "functional": true}
@@ -26,8 +26,8 @@ var defaultCookieTexts = map[string]any{
 }
 
 type cookieClientConfig struct {
-	Control CookieControlConfig       `json:"control"`
-	Scripts map[string][]CookieScript `json:"scripts"`
+	Scripts map[string][]runtime.CookieScript `json:"scripts"`
+	Control runtime.CookieControlConfig       `json:"control"`
 }
 
 var cookieConfigJSONCache struct {
@@ -37,7 +37,7 @@ var cookieConfigJSONCache struct {
 
 func cookieConfigJSON() string {
 	cookieConfigJSONCache.Do(func() {
-		cfg := MustRuntimeConfig()
+		cfg := runtime.MustRuntimeConfig()
 		control := cfg.CookieControl
 		if control.CookieName == "" {
 			control.CookieName = "privacy-preferences"
@@ -64,7 +64,7 @@ func cookieBool(value *bool, fallback bool) bool {
 	return *value
 }
 
-func cookieText(ctx *Context, key, fallback string) string {
+func cookieText(ctx *runtime.Context, key, fallback string) string {
 	if ctx == nil {
 		return fallback
 	}
@@ -76,8 +76,8 @@ func cookieText(ctx *Context, key, fallback string) string {
 	return value
 }
 
-func cookieData(ctx *Context) Data {
-	cfg := MustRuntimeConfig()
+func cookieData(ctx *runtime.Context) runtime.Data {
+	cfg := runtime.MustRuntimeConfig()
 	control := cfg.CookieControl
 	if control.CookieName == "" {
 		control.CookieName = "privacy-preferences"
@@ -98,7 +98,7 @@ func cookieData(ctx *Context) Data {
 			texts[key] = cookieText(ctx, key, fallback.(string))
 		}
 	}
-	return Data{
+	return runtime.Data{
 		"cookieControlEnabled":  control.Enabled,
 		"cookieAutoMount":       cookieBool(control.AutoMount, true),
 		"cookieBannerEnabled":   cookieBool(control.Banner.Enabled, true),
@@ -112,15 +112,15 @@ func cookieData(ctx *Context) Data {
 	}
 }
 
-type DefaultLayoutCookieData struct{ Noop }
+type DefaultLayoutCookieData struct{ runtime.Noop }
 
-func (DefaultLayoutCookieData) Render(ctx *Context, _ Props) (Data, error) {
-	cfg := MustRuntimeConfig()
+func (DefaultLayoutCookieData) Render(ctx *runtime.Context, _ runtime.Props) (runtime.Data, error) {
+	cfg := runtime.MustRuntimeConfig()
 	items, err := json.Marshal(cfg.QuickCommands.Items)
 	if err != nil {
 		return nil, err
 	}
-	data := Data{
+	data := runtime.Data{
 		"siteSearchEnabled": cfg.SiteSearch.Enabled, "siteSearchKey": cfg.SiteSearch.Shortcut.Key, "siteSearchCtrlOrMeta": cfg.SiteSearch.Shortcut.CtrlOrMeta, "siteSearchShift": cfg.SiteSearch.Shortcut.Shift,
 		"siteSearchMinQueryLength": cfg.SiteSearch.MinQueryLength, "siteSearchLimit": cfg.SiteSearch.Limit, "siteSearchMaxPages": cfg.SiteSearch.MaxPages, "siteSearchCacheTTL": cfg.SiteSearch.CacheTTL,
 		"siteSearchServerSearch": cfg.SiteSearch.ServerSearch,
@@ -137,9 +137,9 @@ func (DefaultLayoutCookieData) Render(ctx *Context, _ Props) (Data, error) {
 	return data, nil
 }
 
-type CookiePrivacyPolicyData struct{ Noop }
+type CookiePrivacyPolicyData struct{ runtime.Noop }
 
-func (CookiePrivacyPolicyData) Render(ctx *Context, props Props) (Data, error) {
+func (CookiePrivacyPolicyData) Render(ctx *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	data := cookieData(ctx)
 	title := strings.TrimSpace(props.String("title"))
 	if title == "" {
@@ -150,12 +150,12 @@ func (CookiePrivacyPolicyData) Render(ctx *Context, props Props) (Data, error) {
 	return data, nil
 }
 
-type CookieConsentWrapperData struct{ Noop }
+type CookieConsentWrapperData struct{ runtime.Noop }
 
-func (CookieConsentWrapperData) Render(ctx *Context, props Props) (Data, error) {
-	cfg := MustRuntimeConfig()
+func (CookieConsentWrapperData) Render(ctx *runtime.Context, props runtime.Props) (runtime.Data, error) {
+	cfg := runtime.MustRuntimeConfig()
 	if !cfg.CookieControl.Enabled {
-		return Data{"cookieControlEnabled": false}, nil
+		return runtime.Data{"cookieControlEnabled": false}, nil
 	}
 	category := strings.ToLower(strings.TrimSpace(props.String("category")))
 	if !cookieCategories[category] {
@@ -167,7 +167,7 @@ func (CookieConsentWrapperData) Render(ctx *Context, props Props) (Data, error) 
 	if service != "" {
 		message = fmt.Sprintf(cookieText(ctx, "allowService", "Allow %s cookies to use %s."), label, service)
 	}
-	return Data{
+	return runtime.Data{
 		"cookieControlEnabled":  cfg.CookieControl.Enabled,
 		"cookieConfigJSON":      cookieConfigJSON(),
 		"cookieConsentCategory": category,
@@ -178,9 +178,9 @@ func (CookieConsentWrapperData) Render(ctx *Context, props Props) (Data, error) 
 	}, nil
 }
 
-type ConsentYoutubeData struct{ Noop }
+type ConsentYoutubeData struct{ runtime.Noop }
 
-func (ConsentYoutubeData) Render(_ *Context, props Props) (Data, error) {
+func (ConsentYoutubeData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	id := strings.TrimSpace(props.String("videoId"))
 	id = strings.Map(func(r rune) rune {
 		if r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
@@ -188,17 +188,17 @@ func (ConsentYoutubeData) Render(_ *Context, props Props) (Data, error) {
 		}
 		return -1
 	}, id)
-	return Data{"consentYoutubeID": id, "consentYoutubeSrc": "https://www.youtube-nocookie.com/embed/" + id, "consentYoutubeHasID": id != ""}, nil
+	return runtime.Data{"consentYoutubeID": id, "consentYoutubeSrc": "https://www.youtube-nocookie.com/embed/" + id, "consentYoutubeHasID": id != ""}, nil
 }
 
-type ConsentGoogleMapData struct{ Noop }
+type ConsentGoogleMapData struct{ runtime.Noop }
 
-func (ConsentGoogleMapData) Render(_ *Context, props Props) (Data, error) {
+func (ConsentGoogleMapData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	query := strings.TrimSpace(props.String("address"))
 	if placeID := strings.TrimSpace(props.String("placeId")); placeID != "" {
 		query = "place_id:" + placeID
 	}
 	values := url.Values{"q": {query}, "output": {"embed"}, "hl": {defaultString(strings.TrimSpace(props.String("language")), "en")}, "gl": {defaultString(strings.TrimSpace(props.String("region")), "pl")}}
 	title := defaultString(strings.TrimSpace(props.String("title")), "Google Maps")
-	return Data{"consentMapHasQuery": query != "", "consentMapSrc": "https://www.google.com/maps?" + values.Encode(), "consentMapTitle": title}, nil
+	return runtime.Data{"consentMapHasQuery": query != "", "consentMapSrc": "https://www.google.com/maps?" + values.Encode(), "consentMapTitle": title}, nil
 }

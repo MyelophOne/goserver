@@ -191,13 +191,13 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@myelophone/client-toolchain@workspace:."
   dependencies:
-    esbuild: "npm:latest"
+    esbuild: "npm:^0.28.2"
     fuse.js: "npm:^7.5.0"
-    zustand: "npm:latest"
+    zustand: "npm:^5.1.1"
   languageName: unknown
   linkType: soft
 
-"esbuild@npm:latest":
+"esbuild@npm:^0.28.2":
   version: 0.28.2
   resolution: "esbuild@npm:0.28.2"
   dependencies:
@@ -293,9 +293,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"zustand@npm:latest":
-  version: 5.0.15
-  resolution: "zustand@npm:5.0.15"
+"zustand@npm:^5.1.1":
+  version: 5.1.1
+  resolution: "zustand@npm:5.1.1"
   peerDependencies:
     "@types/react": ">=18.0.0"
     immer: ">=9.0.6"
@@ -310,6 +310,6 @@ __metadata:
       optional: true
     use-sync-external-store:
       optional: true
-  checksum: 10c0/ed3a883950a8c22d98e8c72cef103af18043ce66b45faf218ad20ccc8ee29716aacfc6b0a3e783b2152ea38b7663f3982bb6bf2b13ce3df692b05276446afa04
+  checksum: 10c0/6026a58603991e285957d1f9c3c5dbd114db2c80b6c6f18c22c0c28714b4055afe047493423b01f857e67bce32637c0d8d7bec75ad36c559c1b9dafa8114892f
   languageName: node
   linkType: hard

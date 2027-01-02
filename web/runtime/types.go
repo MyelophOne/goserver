@@ -12,12 +12,12 @@ type Data map[string]any
 
 type SEOInput struct {
 	Title          any    `json:"title,omitempty"`
-	TitleKey       string `json:"titleKey,omitempty"`
 	Params         any    `json:"params,omitempty"`
 	Description    any    `json:"description,omitempty"`
+	NoIndex        *bool  `json:"noIndex,omitempty"`
+	TitleKey       string `json:"titleKey,omitempty"`
 	DescriptionKey string `json:"descriptionKey,omitempty"`
 	Image          string `json:"image,omitempty"`
-	NoIndex        *bool  `json:"noIndex,omitempty"`
 }
 
 type SEOState struct {
@@ -28,11 +28,11 @@ type SEOState struct {
 type FullscreenPreloaderInput struct {
 	Enabled         *bool  `json:"enabled,omitempty"`
 	Transparent     *bool  `json:"transparent,omitempty"`
+	ZIndex          *int   `json:"zIndex,omitempty"`
+	MinimumDuration *int   `json:"minimumDuration,omitempty"`
 	Background      string `json:"background,omitempty"`
 	BackgroundDark  string `json:"backgroundDark,omitempty"`
-	ZIndex          *int   `json:"zIndex,omitempty"`
 	AriaLabel       string `json:"ariaLabel,omitempty"`
-	MinimumDuration *int   `json:"minimumDuration,omitempty"`
 }
 
 type FullscreenPreloaderState struct {
@@ -42,15 +42,15 @@ type FullscreenPreloaderState struct {
 
 type Context struct {
 	Request        *http.Request
-	Path           string
 	Params         map[string]any
 	ParamPartsMap  map[string][]string
 	Translator     func(string) string
-	seo            SEOState
-	preloader      FullscreenPreloaderState
 	stores         map[string]map[string]any
 	cacheTags      map[string]struct{}
 	revalidateTags map[string]struct{}
+	Path           string
+	seo            SEOState
+	preloader      FullscreenPreloaderState
 }
 
 func (c *Context) T(key string) string {
@@ -236,7 +236,7 @@ func SEOText(parts ...any) string {
 		if part == nil {
 			continue
 		}
-		b.WriteString(fmt.Sprint(part))
+		fmt.Fprint(&b, part)
 	}
 	return strings.TrimSpace(b.String())
 }

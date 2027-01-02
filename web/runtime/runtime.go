@@ -17,11 +17,11 @@ type CachePolicy struct {
 	MaxAge int `json:"maxAge"`
 }
 type RouteRule struct {
-	SWR          int          `json:"swr"`
 	Cache        *CachePolicy `json:"cache,omitempty"`
 	SSRStream    *bool        `json:"ssrStream,omitempty"`
-	PublicStatic bool         `json:"publicStatic,omitempty"`
 	Exclude      []string     `json:"exclude,omitempty"`
+	SWR          int          `json:"swr"`
+	PublicStatic bool         `json:"publicStatic,omitempty"`
 }
 
 type CookieScriptLegalInfo struct {
@@ -40,26 +40,26 @@ type CookieScriptInitializer struct {
 }
 
 type CookieScriptCategorySettings struct {
-	Initializers    []CookieScriptInitializer `json:"initializers,omitempty"`
 	BeforeLoad      string                    `json:"beforeLoad,omitempty"`
 	OnConsentChange string                    `json:"onConsentChange,omitempty"`
+	Initializers    []CookieScriptInitializer `json:"initializers,omitempty"`
 }
 
 type CookieScript struct {
+	CategorySettings map[string]CookieScriptCategorySettings `json:"categorySettings,omitempty"`
+	Attributes       map[string]string                       `json:"attributes,omitempty"`
+	Legal            CookieScriptLegalInfo                   `json:"legal,omitempty"`
 	ID               string                                  `json:"id"`
 	Name             string                                  `json:"name"`
 	Description      string                                  `json:"description,omitempty"`
 	Provider         string                                  `json:"provider,omitempty"`
 	LegalBasis       string                                  `json:"legalBasis,omitempty"`
-	Legal            CookieScriptLegalInfo                   `json:"legal,omitempty"`
 	LoadKey          string                                  `json:"loadKey,omitempty"`
 	Src              string                                  `json:"src,omitempty"`
 	Code             string                                  `json:"code,omitempty"`
-	Initializers     []CookieScriptInitializer               `json:"initializers,omitempty"`
 	BeforeLoad       string                                  `json:"beforeLoad,omitempty"`
 	OnConsentChange  string                                  `json:"onConsentChange,omitempty"`
-	CategorySettings map[string]CookieScriptCategorySettings `json:"categorySettings,omitempty"`
-	Attributes       map[string]string                       `json:"attributes,omitempty"`
+	Initializers     []CookieScriptInitializer               `json:"initializers,omitempty"`
 }
 
 type CookieBannerConfig struct {
@@ -73,27 +73,42 @@ type CookieSettingsConfig struct {
 }
 
 type CookieControlConfig struct {
-	Enabled          bool                 `json:"enabled"`
+	Settings         CookieSettingsConfig `json:"settings,omitempty"`
 	AutoMount        *bool                `json:"autoMount,omitempty"`
+	Banner           CookieBannerConfig   `json:"banner,omitempty"`
 	CookieName       string               `json:"cookieName,omitempty"`
 	MaxAgeDays       int                  `json:"maxAgeDays,omitempty"`
 	DeclineReaskDays int                  `json:"declineReaskDays,omitempty"`
-	Banner           CookieBannerConfig   `json:"banner,omitempty"`
-	Settings         CookieSettingsConfig `json:"settings,omitempty"`
+	Enabled          bool                 `json:"enabled"`
 }
 
 type RuntimeConfig struct {
-	Environment string `json:"-"`
-	Runtime     struct {
-		Enabled               bool `json:"enabled"`
-		CacheTTL              int  `json:"cacheTTL"`
-		WebVitals             bool `json:"webVitals"`
-		PrefetchDelay         int  `json:"prefetchDelay"`
-		PrefetchMaxConcurrent int  `json:"prefetchMaxConcurrent"`
-		PrefetchOnHover       bool `json:"prefetchOnHover"`
-		ViewTransitions       bool `json:"viewTransitions"`
-	} `json:"runtime"`
-	Render struct {
+	CookieScripts  map[string][]CookieScript `json:"cookieScripts"`
+	RouteRules     map[string]RouteRule      `json:"routeRules"`
+	ComponentRules map[string]RouteRule      `json:"componentRules"`
+	Values         map[string]any            `json:"values"`
+	SEO            SEOInput                  `json:"seo"`
+	Preloader      FullscreenPreloaderInput  `json:"preloader"`
+	Environment    string                    `json:"-"`
+	Content        struct {
+		Layout string `json:"layout"`
+	} `json:"content"`
+	DefaultLocale string `json:"defaultLocale"`
+	QuickCommands struct {
+		Enabled  bool `json:"enabled"`
+		Shortcut struct {
+			Key        string `json:"key"`
+			CtrlOrMeta bool   `json:"ctrlOrMeta"`
+			Shift      bool   `json:"shift"`
+		} `json:"shortcut"`
+		Items []map[string]any `json:"items"`
+	} `json:"quickCommands"`
+	Build struct {
+		IncludeFiles []string `json:"includeFiles"`
+	} `json:"build"`
+	Locales       []string            `json:"locales"`
+	CookieControl CookieControlConfig `json:"cookieControl"`
+	Render        struct {
 		DefaultLayout      string `json:"defaultLayout"`
 		EarlyHints         bool   `json:"earlyHints"`
 		ServerTiming       bool   `json:"serverTiming"`
@@ -104,9 +119,6 @@ type RuntimeConfig struct {
 		CSSMaxChunkSize    int    `json:"cssMaxChunkSize"`
 		SPALoadingTemplate bool   `json:"spaLoadingTemplate"`
 	} `json:"render"`
-	Tailwind struct {
-		Minify bool `json:"minify"`
-	} `json:"tailwind"`
 	SiteSearch struct {
 		Enabled  bool `json:"enabled"`
 		Shortcut struct {
@@ -120,35 +132,23 @@ type RuntimeConfig struct {
 		CacheTTL       int  `json:"cacheTtl"`
 		ServerSearch   bool `json:"serverSearch"`
 	} `json:"siteSearch"`
-	QuickCommands struct {
-		Enabled  bool `json:"enabled"`
-		Shortcut struct {
-			Key        string `json:"key"`
-			CtrlOrMeta bool   `json:"ctrlOrMeta"`
-			Shift      bool   `json:"shift"`
-		} `json:"shortcut"`
-		Items []map[string]any `json:"items"`
-	} `json:"quickCommands"`
-	Content struct {
-		Layout string `json:"layout"`
-	} `json:"content"`
-	Preloader      FullscreenPreloaderInput  `json:"preloader"`
-	CookieControl  CookieControlConfig       `json:"cookieControl"`
-	CookieScripts  map[string][]CookieScript `json:"cookieScripts"`
-	SSRStream      bool                      `json:"ssrStream"`
-	RouteRules     map[string]RouteRule      `json:"routeRules"`
-	ComponentRules map[string]RouteRule      `json:"componentRules"`
-	Images         struct {
+	Runtime struct {
+		Enabled               bool `json:"enabled"`
+		CacheTTL              int  `json:"cacheTTL"`
+		WebVitals             bool `json:"webVitals"`
+		PrefetchDelay         int  `json:"prefetchDelay"`
+		PrefetchMaxConcurrent int  `json:"prefetchMaxConcurrent"`
+		PrefetchOnHover       bool `json:"prefetchOnHover"`
+		ViewTransitions       bool `json:"viewTransitions"`
+	} `json:"runtime"`
+	Images struct {
 		Optimize    bool `json:"optimize"`
 		JPEGQuality int  `json:"jpegQuality"`
 	} `json:"images"`
-	Build struct {
-		IncludeFiles []string `json:"includeFiles"`
-	} `json:"build"`
-	Locales       []string       `json:"locales"`
-	DefaultLocale string         `json:"defaultLocale"`
-	SEO           SEOInput       `json:"seo"`
-	Values        map[string]any `json:"values"`
+	Tailwind struct {
+		Minify bool `json:"minify"`
+	} `json:"tailwind"`
+	SSRStream bool `json:"ssrStream"`
 }
 
 func defaultConfig() RuntimeConfig {
@@ -225,7 +225,7 @@ func UseRuntimeConfig() (RuntimeConfig, error) {
 		if configErr = mergeConfig("websettings.json", &runtimeConfig); configErr != nil {
 			return
 		}
-		if configErr = mergeConfig(filepath.Join("websettings."+runtimeConfig.Environment+".json"), &runtimeConfig); configErr != nil {
+		if configErr = mergeConfig(filepath.Clean("websettings."+runtimeConfig.Environment+".json"), &runtimeConfig); configErr != nil {
 			return
 		}
 		if configErr = mergePlaygroundConfig(&runtimeConfig); configErr != nil {
@@ -250,11 +250,11 @@ func (c RuntimeConfig) String(name string) string { v, _ := c.Values[name].(stri
 func (c RuntimeConfig) Bool(name string) bool     { v, _ := c.Values[name].(bool); return v }
 
 type HookPayload struct {
-	Name, Key string
-	App       *AppContext
 	Data      any
 	Error     error
+	App       *AppContext
 	Values    map[string]any
+	Name, Key string
 }
 type Hook func(*HookPayload) error
 
@@ -326,9 +326,9 @@ func SetupModules(config RuntimeConfig) error {
 func SetupRequestPlugins(*AppContext) error { return nil }
 
 type AppContext struct {
+	Error  error
 	Event  *RequestEvent
 	Config RuntimeConfig
-	Error  error
 }
 type RequestEvent struct {
 	Writer  http.ResponseWriter
@@ -354,10 +354,10 @@ func CachedComponentData(_ string, _ string, _ Props, _ RouteRule, fn func() (Da
 func SetError(error) {}
 
 type HTTPError struct {
-	StatusCode    int
-	StatusMessage string
 	Data          any
 	Cause         error
+	StatusMessage string
+	StatusCode    int
 }
 
 func (e *HTTPError) Error() string {
@@ -389,8 +389,8 @@ type Server interface {
 }
 type APIHandler func(Server, http.ResponseWriter, *http.Request)
 type Route struct {
-	Method, Path string
 	Handler      APIHandler
+	Method, Path string
 }
 
 func Routes() []Route { return nil }
@@ -475,8 +475,8 @@ func (e *Event) HTML(value string) error {
 
 type ServerHandler func(*Event) error
 type ServerRoute struct {
-	Method, Path string
 	Handler      ServerHandler
+	Method, Path string
 }
 
 var serverRoutes = struct {

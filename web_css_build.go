@@ -82,7 +82,7 @@ func readTailwindGlobalCSS(root string) (string, error) {
 	return out.String(), nil
 }
 
-func compileTailwind(binary, source, tailwindGlobalCSS, systemDefaultCSS, projectDefaultCSS, globalCSS string, minify bool) (string, error) {
+func compileTailwind(binary, source, tailwindGlobalCSS, systemDefaultCSS, projectDefaultCSS, globalCSS string, minify bool) (_ string, resultErr error) {
 	tools, err := webToolchain()
 	if err != nil {
 		return "", err
@@ -91,7 +91,7 @@ func compileTailwind(binary, source, tailwindGlobalCSS, systemDefaultCSS, projec
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(tmpDir)
+	defer func() { recordWebCleanupError(&resultErr, os.RemoveAll(tmpDir)) }()
 
 	sourcePath := filepath.Join(tmpDir, "reachable.gosh")
 	inputPath := filepath.Join(tmpDir, "input.css")
@@ -173,7 +173,7 @@ func resolveNodeBinary() (string, error) {
 	return "", fmt.Errorf("final CSS processing requires Node.js; install Node or set MYELOPHONE_NODE_BIN")
 }
 
-func processFinalCSS(css string) (string, error) {
+func processFinalCSS(css string) (_ string, resultErr error) {
 	node, err := resolveNodeBinary()
 	if err != nil {
 		return "", err
@@ -190,7 +190,7 @@ func processFinalCSS(css string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(tmpDir)
+	defer func() { recordWebCleanupError(&resultErr, os.RemoveAll(tmpDir)) }()
 	input := filepath.Join(tmpDir, "input.css")
 	output := filepath.Join(tmpDir, "output.css")
 	if err := os.WriteFile(input, []byte(css), 0o600); err != nil {

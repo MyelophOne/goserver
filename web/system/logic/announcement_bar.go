@@ -3,14 +3,14 @@ package systemlogic
 import (
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type ViewAnnouncementBarData struct{ Noop }
+type ViewAnnouncementBarData struct{ runtime.Noop }
 
-func (ViewAnnouncementBarData) Render(_ *Context, props Props) (Data, error) {
+func (ViewAnnouncementBarData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	title := strings.TrimSpace(props.String("title"))
-	return Data{
+	return runtime.Data{
 		"announcementTitle":       title,
 		"announcementDescription": strings.TrimSpace(props.String("description")),
 		"announcementIcon":        strings.TrimSpace(props.String("icon")),

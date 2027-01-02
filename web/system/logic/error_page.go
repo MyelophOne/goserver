@@ -4,18 +4,18 @@ import (
 	"strconv"
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type NotFoundPageData struct{ Noop }
+type NotFoundPageData struct{ runtime.Noop }
 
-func (NotFoundPageData) Render(ctx *Context, _ Props) (Data, error) {
+func (NotFoundPageData) Render(ctx *runtime.Context, _ runtime.Props) (runtime.Data, error) {
 	return errorPageData(ctx, 404), nil
 }
 
-type ErrorPageData struct{ Noop }
+type ErrorPageData struct{ runtime.Noop }
 
-func (ErrorPageData) Render(ctx *Context, props Props) (Data, error) {
+func (ErrorPageData) Render(ctx *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	statusCode := props.Int("statusCode")
 	if statusCode < 400 || statusCode > 599 {
 		statusCode = 500
@@ -23,7 +23,7 @@ func (ErrorPageData) Render(ctx *Context, props Props) (Data, error) {
 	return errorPageData(ctx, statusCode), nil
 }
 
-func errorPageData(ctx *Context, statusCode int) Data {
+func errorPageData(ctx *runtime.Context, statusCode int) runtime.Data {
 	prefix := "common.errors.server"
 	titleFallback := "Something went wrong"
 	descriptionFallback := "The server could not complete this request. Your data has not been changed; please try again shortly."
@@ -34,12 +34,12 @@ func errorPageData(ctx *Context, statusCode int) Data {
 	}
 	title := errorPageText(ctx, prefix+".title", titleFallback)
 	description := errorPageText(ctx, prefix+".description", descriptionFallback)
-	UseSeo(ctx, SEOInput{
+	runtime.UseSeo(ctx, runtime.SEOInput{
 		Title:       title + " · " + strconv.Itoa(statusCode),
 		Description: description,
-		NoIndex:     SEOFlag(true),
+		NoIndex:     runtime.SEOFlag(true),
 	})
-	return Data{
+	return runtime.Data{
 		"errorCode":        strconv.Itoa(statusCode),
 		"errorTitle":       title,
 		"errorDescription": description,
@@ -47,7 +47,7 @@ func errorPageData(ctx *Context, statusCode int) Data {
 	}
 }
 
-func errorPageText(ctx *Context, key, fallback string) string {
+func errorPageText(ctx *runtime.Context, key, fallback string) string {
 	if ctx == nil {
 		return fallback
 	}

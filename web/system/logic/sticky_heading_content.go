@@ -4,15 +4,15 @@ import (
 	"fmt"
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type ViewStickyHeadingContentData struct{ Noop }
+type ViewStickyHeadingContentData struct{ runtime.Noop }
 
-func (ViewStickyHeadingContentData) Render(_ *Context, props Props) (Data, error) {
+func (ViewStickyHeadingContentData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	as := buttonOption(props.String("as"), "section", "section", "div", "article")
 	stickyOffset := safeCSSSize(props.String("stickyOffset"), "6rem")
-	return Data{
+	return runtime.Data{
 		"stickyContentIsSection":          as == "section",
 		"stickyContentIsDiv":              as == "div",
 		"stickyContentIsArticle":          as == "article",

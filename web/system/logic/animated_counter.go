@@ -6,12 +6,12 @@ import (
 	"strconv"
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type ViewAnimatedCounterData struct{ Noop }
+type ViewAnimatedCounterData struct{ runtime.Noop }
 
-func (ViewAnimatedCounterData) Render(_ *Context, props Props) (Data, error) {
+func (ViewAnimatedCounterData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	to := counterNumber(props, "to", 0)
 	from := counterNumber(props, "from", 0)
 	decimals := props.Int("decimals")
@@ -27,7 +27,7 @@ func (ViewAnimatedCounterData) Render(_ *Context, props Props) (Data, error) {
 		separator = " "
 	}
 	prefix, suffix := props.String("prefix"), props.String("suffix")
-	return Data{
+	return runtime.Data{
 		"counterTo":               strconv.FormatFloat(to, 'f', decimals, 64),
 		"counterFrom":             strconv.FormatFloat(from, 'f', decimals, 64),
 		"counterDuration":         duration,
@@ -42,7 +42,7 @@ func (ViewAnimatedCounterData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func counterNumber(props Props, name string, fallback float64) float64 {
+func counterNumber(props runtime.Props, name string, fallback float64) float64 {
 	value, exists := props[name]
 	if !exists || value == nil {
 		return fallback

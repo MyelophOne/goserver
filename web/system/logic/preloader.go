@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type PageFullscreenPreloaderData struct{ Noop }
+type PageFullscreenPreloaderData struct{ runtime.Noop }
 
-func (PageFullscreenPreloaderData) Render(_ *Context, props Props) (Data, error) {
+func (PageFullscreenPreloaderData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	background := safePreloaderBackground(props.String("background"), "var(--ui-bg)")
 	backgroundDark := safePreloaderBackground(props.String("backgroundDark"), background)
 	zIndex := props.Int("zIndex")
@@ -27,7 +27,7 @@ func (PageFullscreenPreloaderData) Render(_ *Context, props Props) (Data, error)
 	if transparent {
 		background, backgroundDark = "transparent", "transparent"
 	}
-	return Data{
+	return runtime.Data{
 		"pagePreloaderStyle":    fmt.Sprintf("--page-fullscreen-preloader-background-light:%s;--page-fullscreen-preloader-background-dark:%s;--page-fullscreen-preloader-z-index:%d", background, backgroundDark, zIndex),
 		"pagePreloaderClasses":  strings.TrimSpace("is-visible " + props.String("class")),
 		"pagePreloaderLabel":    defaultString(strings.TrimSpace(props.String("ariaLabel")), "Page loading"),

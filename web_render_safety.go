@@ -68,11 +68,12 @@ func finalizeTrustedHTML(document []byte, nonce string) []byte {
 			pendingSpace = false
 		}
 		if kind == htmlscan.TextToken {
-			if rawKind == "script" || rawKind == "style" || rawKind == "json" {
+			switch {
+			case rawKind == "script" || rawKind == "style" || rawKind == "json":
 				out = append(out, compactRawSource(rawKind, raw)...)
-			} else if preDepth > 0 || rawKind == "textarea" {
+			case preDepth > 0 || rawKind == "textarea":
 				out = appendSingleLineText(out, raw)
-			} else {
+			default:
 				textStart := len(out)
 				for _, b := range raw {
 					if isHTMLSpace(b) || b == '\f' {
@@ -90,9 +91,10 @@ func finalizeTrustedHTML(document []byte, nonce string) []byte {
 			}
 			continue
 		}
-		if kind == htmlscan.StartTagToken || kind == htmlscan.SelfClosingTagToken || kind == htmlscan.EndTagToken {
+		switch kind {
+		case htmlscan.StartTagToken, htmlscan.SelfClosingTagToken, htmlscan.EndTagToken:
 			blockBoundary = htmlBlockBoundary(tag)
-		} else if kind == htmlscan.DoctypeToken {
+		case htmlscan.DoctypeToken:
 			blockBoundary = true
 		}
 		if kind == htmlscan.EndTagToken {
@@ -171,11 +173,12 @@ func appendSingleLineTag(out, source []byte) []byte {
 			quote = 0
 		}
 		if b == '\n' || b == '\r' {
-			if quote == 0 {
+			switch {
+			case quote == 0:
 				out = append(out, ' ')
-			} else if b == '\n' {
+			case b == '\n':
 				out = append(out, "&#10;"...)
-			} else {
+			default:
 				out = append(out, "&#13;"...)
 			}
 		} else {

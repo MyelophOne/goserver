@@ -4,13 +4,13 @@ import (
 	"net/url"
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type ViewLogoGridData struct{ Noop }
-type ViewLogoGridItemData struct{ Noop }
+type ViewLogoGridData struct{ runtime.Noop }
+type ViewLogoGridItemData struct{ runtime.Noop }
 
-func (ViewLogoGridData) Render(_ *Context, props Props) (Data, error) {
+func (ViewLogoGridData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	limit := props.Int("mobileLimit")
 	if limit < 0 {
 		limit = 0
@@ -19,7 +19,7 @@ func (ViewLogoGridData) Render(_ *Context, props Props) (Data, error) {
 		limit = 6
 	}
 	title := strings.TrimSpace(props.String("title"))
-	return Data{
+	return runtime.Data{
 		"logoGridTitle":       title,
 		"logoGridHasTitle":    title != "",
 		"logoGridVariant":     buttonOption(props.String("variant"), "gray-hover", "gray-hover", "color", "gray"),
@@ -28,13 +28,13 @@ func (ViewLogoGridData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (ViewLogoGridItemData) Render(_ *Context, props Props) (Data, error) {
+func (ViewLogoGridItemData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	href := strings.TrimSpace(props.String("link"))
 	external := false
 	if parsed, err := url.Parse(href); err == nil {
 		external = parsed.IsAbs() && (parsed.Scheme == "http" || parsed.Scheme == "https")
 	}
-	return Data{
+	return runtime.Data{
 		"logoGridItemSrc":    strings.TrimSpace(props.String("src")),
 		"logoGridItemAlt":    defaultString(strings.TrimSpace(props.String("alt")), "Logo"),
 		"logoGridItemHref":   href,

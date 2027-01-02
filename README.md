@@ -194,6 +194,8 @@ s.Run()
 
 `Run()` always adds its built-in operational routes and final middleware. Use `Start()` instead only when you deliberately want to skip the routes and final middleware added by `Run()`.
 
+The server recovers request panics even without `Defaults()`, including in request hooks and WebSocket authorization. If no response has started, recovery uses the configured error handler or falls back to a plain 500 if that handler fails before writing. If a response has already started, recovery aborts it instead of appending an error body. Recovery cannot catch fatal Go runtime errors, process exits, or panics in goroutines started with a bare `go` by application code; use `s.Go` or `s.RunAsync` for application background work.
+
 ## Extending @myelophone/goserver
 
 `@myelophone/goserver` is extended through standard Go handlers and middleware, route groups, replaceable storage/provider interfaces, and lifecycle hooks. Application-specific functionality stays in regular Go packages and can be installed on a server explicitly during startup.
@@ -642,32 +644,32 @@ The development playground page `/rest-stream` demonstrates an ordinary hydrated
 
 Every middleware uses the standard shape `func(http.Handler) http.Handler`. Built-in middleware can be installed globally with `Use`, locally with `RouteGroup.Use`, or composed manually.
 
-| Middleware                                | Purpose                                                                          |
-| ----------------------------------------- | -------------------------------------------------------------------------------- |
-| `RequestIDMiddleware`                     | Generates an xid and exposes it through `X-Request-ID` and `GetRequestID`.       |
-| `LogRequest` / `ProdAccessLogger`         | Configurable access logs: all requests in development; slow requests and 4xx/5xx in production. |
+| Middleware                                | Purpose                                                                                                                    |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `RequestIDMiddleware`                     | Generates an xid and exposes it through `X-Request-ID` and `GetRequestID`.                                                 |
+| `LogRequest` / `ProdAccessLogger`         | Configurable access logs: all requests in development; slow requests and 4xx/5xx in production.                            |
 | `MetricsMiddleware`                       | Optional standalone slow-request logger using `SLOW_REQUEST_THRESHOLD`; already covered by access logging in `Defaults()`. |
-| `LoadSheddingMiddleware`                  | Rejects above `CONCURRENCY_LIMIT` with 503 and `Retry-After`.                    |
-| `RecoveryMiddleware`                      | Recovers panics, calls error hooks, and renders a 500 response.                  |
-| `WithRateLimiter` / `RateLimitMiddleware` | Per-IP fixed-window LRU limiter with standard response headers.                  |
-| `TimeoutMiddleware`                       | Runs a handler with a context deadline and returns 504/499 when possible.        |
-| `LimitBodyMiddleware`                     | Wraps request bodies with `http.MaxBytesReader`.                                 |
-| `GzipMiddleware` / `WithGzip`             | Compresses eligible responses of at least 1,400 bytes.                           |
-| `SecurityMiddleware`                      | HSTS, XSS, nosniff, frame, CSP, and referrer headers.                            |
-| `CSRFMiddleware`                          | Uses Go cross-origin protection plus configured exact/wildcard trusted origins.  |
-| `IdempotencyMiddleware`                   | Coalesces concurrent unsafe requests and optionally caches successful responses. |
-| `StaticAssetsMiddleware`                  | Serves `/assets/*` from `./assets` with type-based cache TTLs.                   |
-| `APIPrefixMiddleware`                     | Removes the configured prefix before routing.                                    |
-| `RedirectMiddleware`                      | Redirects HTTP to HTTPS, strips `www.`, and removes trailing slashes.            |
-| `RewriteMiddleware`                       | Rewrites literal or regular-expression paths before routing.                     |
-| `SanitizeURLMiddleware`                   | Sanitizes paths, query parameters, and parsed POST/PUT form values.              |
-| `MaliciousRequestMiddleware`              | Requires a user agent and blocks configured scanner/automation signatures.       |
-| `BlockMaliciousPathsMiddleware`           | Returns 404 for common secret, backup, admin, and executable paths.              |
-| `OutdatedBrowserMiddleware`               | Returns 426 for selected legacy browser signatures.                              |
-| `BotAndAiDetectionMiddleware`             | Adds bot/AI flags consumed by `IsBot`, `IsAi`, and `GetClientType`.              |
-| `ServerContextMiddleware`                 | Makes the server available through `GetServer` / `MustGetServer`.                |
-| `CacheControlMiddleware`                  | Sets a fixed `Cache-Control` value.                                              |
-| `ResponseHeader`                          | Sets a fixed response header before the endpoint handler runs.                   |
+| `LoadSheddingMiddleware`                  | Rejects above `CONCURRENCY_LIMIT` with 503 and `Retry-After`.                                                              |
+| `RecoveryMiddleware`                      | Recovers panics, calls error hooks, and renders a 500 response.                                                            |
+| `WithRateLimiter` / `RateLimitMiddleware` | Per-IP fixed-window LRU limiter with standard response headers.                                                            |
+| `TimeoutMiddleware`                       | Runs a handler with a context deadline and returns 504/499 when possible.                                                  |
+| `LimitBodyMiddleware`                     | Wraps request bodies with `http.MaxBytesReader`.                                                                           |
+| `GzipMiddleware` / `WithGzip`             | Compresses eligible responses of at least 1,400 bytes.                                                                     |
+| `SecurityMiddleware`                      | HSTS, XSS, nosniff, frame, CSP, and referrer headers.                                                                      |
+| `CSRFMiddleware`                          | Uses Go cross-origin protection plus configured exact/wildcard trusted origins.                                            |
+| `IdempotencyMiddleware`                   | Coalesces concurrent unsafe requests and optionally caches successful responses.                                           |
+| `StaticAssetsMiddleware`                  | Serves `/assets/*` from `./assets` with type-based cache TTLs.                                                             |
+| `APIPrefixMiddleware`                     | Removes the configured prefix before routing.                                                                              |
+| `RedirectMiddleware`                      | Redirects HTTP to HTTPS, strips `www.`, and removes trailing slashes.                                                      |
+| `RewriteMiddleware`                       | Rewrites literal or regular-expression paths before routing.                                                               |
+| `SanitizeURLMiddleware`                   | Sanitizes paths, query parameters, and parsed POST/PUT form values.                                                        |
+| `MaliciousRequestMiddleware`              | Requires a user agent and blocks configured scanner/automation signatures.                                                 |
+| `BlockMaliciousPathsMiddleware`           | Returns 404 for common secret, backup, admin, and executable paths.                                                        |
+| `OutdatedBrowserMiddleware`               | Returns 426 for selected legacy browser signatures.                                                                        |
+| `BotAndAiDetectionMiddleware`             | Adds bot/AI flags consumed by `IsBot`, `IsAi`, and `GetClientType`.                                                        |
+| `ServerContextMiddleware`                 | Makes the server available through `GetServer` / `MustGetServer`.                                                          |
+| `CacheControlMiddleware`                  | Sets a fixed `Cache-Control` value.                                                                                        |
+| `ResponseHeader`                          | Sets a fixed response header before the endpoint handler runs.                                                             |
 
 Access logs classify successful responses and redirects as `info`, 4xx responses and slow requests as `warn`, and 5xx responses as `error`. `Defaults()` selects `LogRequest` in development (all requests) and `ProdAccessLogger` in production (slow requests and errors). This includes operational and asset paths: their failures are not silently excluded. Set `ACCESS_LOG_LEVEL=info` to restore full production access logging, `error` for 5xx only, or `off` to disable request logs. `LOG_LEVEL` is an additional global minimum; for example, `LOG_LEVEL=error` also suppresses slow-request warnings. Startup and other application messages retain their existing global level.
 
@@ -725,7 +727,7 @@ s.RunAsync(func() {
 })
 ```
 
-`Go` is a lighter panic-logging helper for detached work; unlike `RunAsync`, it is not awaited during shutdown.
+`Go` also logs panics and is awaited during shutdown. Unlike `RunAsync`, it does not call `ErrorNotifier` for a panic. A panic in the notifier is logged without interrupting recovery.
 
 ## Cookies, sessions, JWT, and encryption
 
@@ -854,6 +856,8 @@ if err != nil {
 
 For standalone or shared caches, use `goserver.NewCacheWithOptions` (the same options) or `goserver.NewCache(size, dataDir)`. Assigning a cache directly to `s.Cache` does not transfer ownership: its owner must close it after all consumers drain. Do not share a server-owned cache with independently managed servers.
 
+Use `NewCacheWithOptions` when you need to handle initialization errors. The convenience constructor `NewCache` panics on initialization failure rather than exiting the process directly.
+
 The environment names in this example are application-defined. Zero options select defaults: 10,000 entries, no disk cache, 16 refreshes, and a one-minute refresh timeout. Negative refresh limits return an error. The entry limit bounds item count, not total bytes; size values appropriately for your workload. `Close()` is idempotent: it cancels refreshes, stops cleanup timers, waits for background work, and releases memory. Use `defer cache.Close()` for a standalone cache. After closure, writes and generated reads return `ErrCacheClosed`; `Get` reports a miss.
 
 Direct `CacheStore` operations are also available:
@@ -947,6 +951,8 @@ err := goserverdb.RunInTx(ctx, s, pool, pgx.TxOptions{
 ```
 
 Use `SendBatch` with `pgx.Batch`, `HealthCheckDB` for a deeper read/transaction health test, `WithTimeout` to add a deadline only when one is absent, and `IsConnectionError` for coarse connection error classification.
+
+`db.Database.GetStats` and `db.DBStatsCollector.GetStats` return `*db.DBStats`, a detached snapshot. Keep the pointer rather than copying the struct. Callers with an explicit `db.DBStats` result type should switch to `*db.DBStats`; counter reads still use `.Load()`.
 
 ## Redis
 
@@ -2118,64 +2124,64 @@ METRICS_SECRET=replace-with-a-monitoring-token
 
 The following table covers the environment variables consumed by the server, example application, database/mail integrations, and Docker Compose:
 
-| Variable                    | Default                       | Purpose                                                                                                                           |
-| --------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `HTTP_PORT`                 | `8080` in example app         | Listener port used by `cmd/main.go`.                                                                                              |
-| `APP_ENV`                   | `dev`                         | `dev` enables development behavior; production builds set `prod`.                                                                 |
-| `LOG_LEVEL`                 | `info`                        | Minimum application log level: `debug`, `info`, `warn`, `error`, `fatal`, or `off`. Also filters access logs.                     |
-| `ACCESS_LOG_LEVEL`          | `auto`                        | Request log minimum: `auto` selects `info` for development and `warn` for production; explicit levels use the same names as `LOG_LEVEL`. |
-| `SLOW_REQUEST_THRESHOLD`    | `100ms`                       | Requests at or above this duration are logged at `warn` with `SLOW`; streaming responses are excluded from slow classification. Non-positive values use 100ms. |
-| `LOG_CLIENT_IP`             | `off`                         | Client IP logging: `off`, `masked` (IPv4 last octet/IPv6 host part hidden), or `full`. Masking is still personal-data processing. |
-| `APP_ERROR_MODE`            | `html`                        | Default error rendering: `html` or `json`.                                                                                        |
-| `API_PREFIX`                | empty                         | External prefix stripped before routing.                                                                                          |
-| `MAX_URL_LENGTH`            | `2048`                        | Maximum URL string length.                                                                                                        |
-| `MAX_HEADERS`               | `100`                         | Maximum distinct request header keys.                                                                                             |
-| `MAX_CONNECTIONS`           | `10000`                       | Active connection limit.                                                                                                          |
-| `CONCURRENCY_LIMIT`         | `100`                         | Active handlers per `Server`; set `s.Config.ConcurrencyLimit` before constructing middleware to override.                          |
-| `MAX_BODY_SIZE`             | `1MB`                         | Maximum request body size.                                                                                                        |
-| `MAX_HEADER_BYTES`          | `65536`                       | Header limit on the runtime server.                                                                                               |
-| `MaxHeaderBytes`            | `1MB`                         | Legacy case-sensitive setting read by the initial internal server object; prefer `MAX_HEADER_BYTES` for the active listener.      |
-| `READ_TIMEOUT`              | `15s`                         | Server read timeout and default handler timeout in `Defaults`.                                                                    |
-| `WRITE_TIMEOUT`             | `15s`                         | Server write timeout.                                                                                                             |
-| `WRITE_BYTE_TIMEOUT`        | `5s`                          | HTTP/2 timeout for writing a single byte.                                                                                         |
-| `IDLE_TIMEOUT`              | `90s`                         | Keep-alive idle timeout.                                                                                                          |
-| `READ_HEADER_TIMEOUT`       | `500ms`                       | Header/slowloris deadline.                                                                                                        |
-| `PING_TIMEOUT`              | `15s`                         | HTTP/2 ping timeout.                                                                                                              |
-| `RELOAD_SHUTDOWN_TIMEOUT`   | `30s`                         | Graceful drain deadline.                                                                                                          |
-| `ENABLE_SLOWLORIS_CHECK`    | `false`                       | Loaded compatibility flag; header deadlines are applied independently.                                                            |
-| `BEHIND_CLOUDFLARE`         | `false`                       | Skips the three default path and user-agent filters for origins protected by Cloudflare.                                           |
-| `ENABLE_GZIP`               | `true`                        | Gzip is only applied when `GzipMiddleware` or `WithGzip` is used. Defaults() uses GzipMiddleware.                                 |
-| `MAINTENANCE_MODE`          | `false`                       | Static override: when `true`, every request returns `503 Service Unavailable` with a temporary, non-cacheable maintenance page. For dynamic file switching, leave it `false`. |
-| `MAINTENANCE_CHECK_INTERVAL` | `5s`                         | Interval for checking for a file named `maintenance` beside the running executable. If the file exists, maintenance mode is enabled; removing it disables maintenance mode without restarting. |
-| `MAINTENANCE_BYPASS_TOKEN`  | empty                         | Secret token that permits a request through maintenance mode when sent in the `X-Goserver-Maintenance-Token` header. It is redacted from startup logs. |
-| `RATE_LIMIT_SIZE`           | `10000`                       | Number of client IP entries retained by an LRU limiter.                                                                           |
-| `RATE_LIMIT_RATE`           | `360`                         | Requests allowed per window.                                                                                                      |
-| `RATE_LIMIT_WINDOW`         | `1m`                          | Rate-limit window.                                                                                                                |
-| `RATE_LIMIT_SKIP_LOCALHOST` | `true`                        | Exempts loopback clients.                                                                                                         |
-| `CSRF_TRUSTED_ORIGINS`      | empty                         | Comma-separated exact/wildcard origins; `*` allows all.                                                                           |
-| `SESSION_KEY`               | random per process            | AES-GCM session-cookie passphrase; set a stable secret in production.                                                             |
-| `JWT_SECRET`                | random per process            | HS256 signing secret; set a stable secret in production.                                                                          |
-| `WS_TOKEN_KEY`              | random per process            | WebSocket token signing secret.                                                                                                   |
-| `METRICS_ENABLED`           | `false`                       | Enables `/metricz` and protected pprof routes.                                                                                    |
-| `METRICS_SECRET`            | random per process            | Token for detailed health, metrics, and pprof.                                                                                    |
-| `TZ`                        | `Europe/Warsaw`               | Application timezone value exposed in config.                                                                                     |
-| `DATABASE_URL`              | empty                         | Complete pgx PostgreSQL DSN.                                                                                                      |
-| `POSTGRES_HOST`             | empty                         | Host used when `DATABASE_URL` is absent; empty skips DB connection.                                                               |
-| `POSTGRES_USER`             | `postgres`                    | PostgreSQL user.                                                                                                                  |
-| `POSTGRES_PASSWORD`         | empty                         | PostgreSQL password.                                                                                                              |
-| `POSTGRES_DB`               | `postgres`                    | PostgreSQL database.                                                                                                              |
-| `DB_EXEC_MODE`              | empty                         | pgx `default_query_exec_mode` when building a DSN.                                                                                |
-| `DB_MAX_CONNS`              | `min(max(4, 2 × CPU), 32)`    | Pool maximum; tune against the shared PostgreSQL connection budget across all replicas.                                           |
-| `DB_MIN_CONNS`              | `25% of maximum`, minimum `1` | Minimum warm connections; never exceeds `DB_MAX_CONNS`.                                                                           |
-| `DB_LOG_MODE`               | `sanitized`                   | `off`, `blind`, `full`, or default SQL-without-args logging.                                                                      |
-| `SMTP_HOST`                 | empty                         | SMTP host; empty disables sending.                                                                                                |
-| `SMTP_PORT`                 | `25`                          | SMTP port; `465` uses implicit TLS, others opportunistic STARTTLS.                                                                |
-| `SMTP_USER`                 | empty                         | SMTP username.                                                                                                                    |
-| `SMTP_PASS`                 | empty                         | SMTP password.                                                                                                                    |
-| `SMTP_FROM`                 | empty                         | Default sender.                                                                                                                   |
-| `SMTP_QUEUE_SIZE`           | `20`                          | Async mail queue capacity.                                                                                                        |
-| `SMTP_WORKERS`              | `1`                           | Number of async mail queue workers.                                                                                               |
-| `DOCKER_PORT_BINDING`       | `8080`                        | Compose host-to-container port binding.                                                                                           |
+| Variable                     | Default                       | Purpose                                                                                                                                                                                        |
+| ---------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HTTP_PORT`                  | `8080` in example app         | Listener port used by `cmd/main.go`.                                                                                                                                                           |
+| `APP_ENV`                    | `dev`                         | `dev` enables development behavior; production builds set `prod`.                                                                                                                              |
+| `LOG_LEVEL`                  | `info`                        | Minimum application log level: `debug`, `info`, `warn`, `error`, `fatal`, or `off`. Also filters access logs.                                                                                  |
+| `ACCESS_LOG_LEVEL`           | `auto`                        | Request log minimum: `auto` selects `info` for development and `warn` for production; explicit levels use the same names as `LOG_LEVEL`.                                                       |
+| `SLOW_REQUEST_THRESHOLD`     | `100ms`                       | Requests at or above this duration are logged at `warn` with `SLOW`; streaming responses are excluded from slow classification. Non-positive values use 100ms.                                 |
+| `LOG_CLIENT_IP`              | `off`                         | Client IP logging: `off`, `masked` (IPv4 last octet/IPv6 host part hidden), or `full`. Masking is still personal-data processing.                                                              |
+| `APP_ERROR_MODE`             | `html`                        | Default error rendering: `html` or `json`.                                                                                                                                                     |
+| `API_PREFIX`                 | empty                         | External prefix stripped before routing.                                                                                                                                                       |
+| `MAX_URL_LENGTH`             | `2048`                        | Maximum URL string length.                                                                                                                                                                     |
+| `MAX_HEADERS`                | `100`                         | Maximum distinct request header keys.                                                                                                                                                          |
+| `MAX_CONNECTIONS`            | `10000`                       | Active connection limit.                                                                                                                                                                       |
+| `CONCURRENCY_LIMIT`          | `100`                         | Active handlers per `Server`; set `s.Config.ConcurrencyLimit` before constructing middleware to override.                                                                                      |
+| `MAX_BODY_SIZE`              | `1MB`                         | Maximum request body size.                                                                                                                                                                     |
+| `MAX_HEADER_BYTES`           | `65536`                       | Header limit on the runtime server.                                                                                                                                                            |
+| `MaxHeaderBytes`             | `1MB`                         | Legacy case-sensitive setting read by the initial internal server object; prefer `MAX_HEADER_BYTES` for the active listener.                                                                   |
+| `READ_TIMEOUT`               | `15s`                         | Server read timeout and default handler timeout in `Defaults`.                                                                                                                                 |
+| `WRITE_TIMEOUT`              | `15s`                         | Server write timeout.                                                                                                                                                                          |
+| `WRITE_BYTE_TIMEOUT`         | `5s`                          | HTTP/2 timeout for writing a single byte.                                                                                                                                                      |
+| `IDLE_TIMEOUT`               | `90s`                         | Keep-alive idle timeout.                                                                                                                                                                       |
+| `READ_HEADER_TIMEOUT`        | `500ms`                       | Header/slowloris deadline.                                                                                                                                                                     |
+| `PING_TIMEOUT`               | `15s`                         | HTTP/2 ping timeout.                                                                                                                                                                           |
+| `RELOAD_SHUTDOWN_TIMEOUT`    | `30s`                         | Graceful drain deadline.                                                                                                                                                                       |
+| `ENABLE_SLOWLORIS_CHECK`     | `false`                       | Loaded compatibility flag; header deadlines are applied independently.                                                                                                                         |
+| `BEHIND_CLOUDFLARE`          | `false`                       | Skips the three default path and user-agent filters for origins protected by Cloudflare.                                                                                                       |
+| `ENABLE_GZIP`                | `true`                        | Gzip is only applied when `GzipMiddleware` or `WithGzip` is used. Defaults() uses GzipMiddleware.                                                                                              |
+| `MAINTENANCE_MODE`           | `false`                       | Static override: when `true`, every request returns `503 Service Unavailable` with a temporary, non-cacheable maintenance page. For dynamic file switching, leave it `false`.                  |
+| `MAINTENANCE_CHECK_INTERVAL` | `5s`                          | Interval for checking for a file named `maintenance` beside the running executable. If the file exists, maintenance mode is enabled; removing it disables maintenance mode without restarting. |
+| `MAINTENANCE_BYPASS_TOKEN`   | empty                         | Secret token that permits a request through maintenance mode when sent in the `X-Goserver-Maintenance-Token` header. It is redacted from startup logs.                                         |
+| `RATE_LIMIT_SIZE`            | `10000`                       | Number of client IP entries retained by an LRU limiter.                                                                                                                                        |
+| `RATE_LIMIT_RATE`            | `360`                         | Requests allowed per window.                                                                                                                                                                   |
+| `RATE_LIMIT_WINDOW`          | `1m`                          | Rate-limit window.                                                                                                                                                                             |
+| `RATE_LIMIT_SKIP_LOCALHOST`  | `true`                        | Exempts loopback clients.                                                                                                                                                                      |
+| `CSRF_TRUSTED_ORIGINS`       | empty                         | Comma-separated exact/wildcard origins; `*` allows all.                                                                                                                                        |
+| `SESSION_KEY`                | random per process            | AES-GCM session-cookie passphrase; set a stable secret in production.                                                                                                                          |
+| `JWT_SECRET`                 | random per process            | HS256 signing secret; set a stable secret in production.                                                                                                                                       |
+| `WS_TOKEN_KEY`               | random per process            | WebSocket token signing secret.                                                                                                                                                                |
+| `METRICS_ENABLED`            | `false`                       | Enables `/metricz` and protected pprof routes.                                                                                                                                                 |
+| `METRICS_SECRET`             | random per process            | Token for detailed health, metrics, and pprof.                                                                                                                                                 |
+| `TZ`                         | `Europe/Warsaw`               | Application timezone value exposed in config.                                                                                                                                                  |
+| `DATABASE_URL`               | empty                         | Complete pgx PostgreSQL DSN.                                                                                                                                                                   |
+| `POSTGRES_HOST`              | empty                         | Host used when `DATABASE_URL` is absent; empty skips DB connection.                                                                                                                            |
+| `POSTGRES_USER`              | `postgres`                    | PostgreSQL user.                                                                                                                                                                               |
+| `POSTGRES_PASSWORD`          | empty                         | PostgreSQL password.                                                                                                                                                                           |
+| `POSTGRES_DB`                | `postgres`                    | PostgreSQL database.                                                                                                                                                                           |
+| `DB_EXEC_MODE`               | empty                         | pgx `default_query_exec_mode` when building a DSN.                                                                                                                                             |
+| `DB_MAX_CONNS`               | `min(max(4, 2 × CPU), 32)`    | Pool maximum; tune against the shared PostgreSQL connection budget across all replicas.                                                                                                        |
+| `DB_MIN_CONNS`               | `25% of maximum`, minimum `1` | Minimum warm connections; never exceeds `DB_MAX_CONNS`.                                                                                                                                        |
+| `DB_LOG_MODE`                | `sanitized`                   | `off`, `blind`, `full`, or default SQL-without-args logging.                                                                                                                                   |
+| `SMTP_HOST`                  | empty                         | SMTP host; empty disables sending.                                                                                                                                                             |
+| `SMTP_PORT`                  | `25`                          | SMTP port; `465` uses implicit TLS, others opportunistic STARTTLS.                                                                                                                             |
+| `SMTP_USER`                  | empty                         | SMTP username.                                                                                                                                                                                 |
+| `SMTP_PASS`                  | empty                         | SMTP password.                                                                                                                                                                                 |
+| `SMTP_FROM`                  | empty                         | Default sender.                                                                                                                                                                                |
+| `SMTP_QUEUE_SIZE`            | `20`                          | Async mail queue capacity.                                                                                                                                                                     |
+| `SMTP_WORKERS`               | `1`                           | Number of async mail queue workers.                                                                                                                                                            |
+| `DOCKER_PORT_BINDING`        | `8080`                        | Compose host-to-container port binding.                                                                                                                                                        |
 
 `Config.String()` redacts WebSocket/session/JWT/metrics keys plus PostgreSQL and SMTP passwords before logging.
 
@@ -2210,7 +2216,6 @@ These points describe the current public API and should be considered before pro
 - `WithMaxConcurrentRequests` currently does not change the outbound HTTP client configuration.
 - The main `Server` has no public method to attach its internal WebSocket hub; use a standard `net/http` WebSocket endpoint as shown above.
 - The WebSocket upgrader itself accepts every origin. Enforce origin policy in the wrapping handler as well as authenticating the connection.
-- `DBStatsCollector.GetStats` currently returns newly initialized counters rather than a snapshot of the recorded counters.
 - `CookieOptions.Path` and `CookieOptions.Domain` are currently ignored by `SetCookie`; emitted cookies use path `/` and no explicit domain.
 - Redis cache `GetOrSetSWR` currently has the same miss/TTL behavior as `GetOrSet`; it does not serve an expired value while refreshing.
 - Hook registries and the default session storage are package-global. Multiple independent servers in the same process share them.
@@ -2309,60 +2314,70 @@ For dependency maintenance, `task check-updates` is read-only; `task update` cha
 
 ### All Taskfile commands
 
-| Command                   | What it does                                                                                                           | Additional requirement or note                                                       |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `task setup`              | Installs the lockfile-pinned web toolchain into the user cache. | Go and Node.js; network access on first installation. |
-| `task setup:client`, `task setup:tailwind` | Compatibility aliases for `task setup`. | No project `web/system` tree required. |
-| `task web:generate`       | Generates layered handler/server bindings and the application importer. | Runs setup first; generated files are not committed. |
-| `task web:build`          | Builds the production executable and public assets in `dist/`. | Go and Node.js during compilation only. |
-| `task web:asset-report`   | Generates bindings and writes `tmp/web-assets.json`. | Runs setup first. |
-| `task web:audit`          | Reports public assets without detectable static references. | Does not delete source files. |
-| `task web:clean`          | Removes generated build output, bindings/imports and audit reports. | Does not clear the shared toolchain cache. |
-| `task run`                | Runs `go run ./cmd` with `APP_ENV=dev`; generates bindings when web is selected. | Go; Node.js when web is enabled. |
-| `task dev`                | Runs the server in development mode with live reload and metrics enabled.                                              | Requires `air`; uses `.air.toml`.                                                    |
-| `task preview`            | Runs the example server with `APP_ENV=prod`.                                                                           | Go toolchain.                                                                        |
-| `task build`              | Builds `dist/goserver` (with the platform executable suffix); selects web or plain-server compilation. | Set `MYELOPHONE_WEB_ENABLED=true` for web; Node.js is needed for web compilation. |
-| `task web:build:profile`  | Builds the standalone production web distribution with `Server-Timing` profiling enabled.                              | Use only for profiling; the header exposes server timing details.                    |
-| `task profile`            | Selects a web profiling build or a plain-server build. | Web profiling enables `Server-Timing`. |
-| `task server -- [args]`   | Runs the executable in `dist/`, forwarding optional arguments. | Run `task build` first; runs from dist; production assets resolve beside the executable. |
-| `task lint`               | Runs golangci-lint over the repository.                                                                                | Requires `golangci-lint`.                                                            |
-| `task format`             | Formats all Go packages with `go fmt ./...`.                                                                           | Go toolchain.                                                                        |
-| `task vet`                | Runs `go vet ./...`.                                                                                                   | Go toolchain.                                                                        |
-| `task vulncheck`          | Scans Go call paths for known vulnerabilities.                                                                         | Requires `govulncheck`.                                                              |
-| `task test`               | Runs the complete verbose test suite.                                                                                  | Includes long load and external-service scenarios.                                   |
-| `task clean`              | Clears the Go module download cache with `go clean -modcache`.                                                         | The next build downloads dependencies again.                                         |
-| `task cover`              | Runs tests with coverage, writes `coverage.out` and `coverage.html`, then tries to open the report.                    | Uses `xdg-open` or `open` when available.                                            |
-| `task check-updates`      | Shows available updates for all Go modules.                                                                            | Network access.                                                                      |
-| `task update`             | Updates dependencies with `go get -u ./...` and runs `go mod tidy`.                                                    | Mutates `go.mod`/`go.sum`; review the diff.                                          |
-| `task ba`                 | Reports struct alignment opportunities with betteralign.                                                               | Requires `betteralign`; findings do not fail the task.                               |
-| `task bafix`              | Applies betteralign fixes.                                                                                             | Mutates Go sources; requires `betteralign`.                                          |
-| `task critic`             | Runs go-critic over all packages.                                                                                      | Requires `go-critic`.                                                                |
-| `task osv`                | Recursively scans the source tree with OSV-Scanner.                                                                    | Requires `osv-scanner`.                                                              |
-| `task optimize`           | Runs format, lint, vet, govulncheck, OSV-Scanner, go-critic, and betteralign fixes.                                    | Mutates formatting/alignment; requires all analysis tools.                           |
-| `task loadtest`           | Runs three Bombardier load stages at 50, 100, and 200 concurrent clients against `http://localhost:8080`.              | Start the server first; requires `bombardier`.                                       |
-| `task analyze-web`        | Builds, then opens the Go Size Analyzer web UI for the binary.                                                         | Requires `gsa`.                                                                      |
-| `task analyze-tui`        | Builds, then opens the Go Size Analyzer terminal UI.                                                                   | Requires `gsa`.                                                                      |
-| `task analyze`            | Builds, then runs the default Go Size Analyzer view.                                                                   | Requires `gsa`.                                                                      |
-| `task tag:patch`          | Increments the latest tag's patch component, creates the tag, and pushes it.                                           | Publishing operation; requires Git remote write access and a POSIX-compatible shell. |
-| `task tag:minor`          | Increments minor, resets patch, creates the tag, and pushes it.                                                        | Publishing operation; requires Git remote write access and a POSIX-compatible shell. |
-| `task tag:major`          | Increments major, resets minor/patch, creates the tag, and pushes it.                                                  | Publishing operation; requires Git remote write access and a POSIX-compatible shell. |
-| `task pprof -- <profile>` | Opens a local pprof web UI on `:8080` for a profile file or URL.                                                       | Example: `task pprof -- ./heap.pb.gz`.                                               |
+| Command                                    | What it does                                                                                           | Additional requirement or note                                                           |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `task setup`                               | Installs the lockfile-pinned web toolchain into the user cache.                                        | Go and Node.js; network access on first installation.                                    |
+| `task setup:client`, `task setup:tailwind` | Compatibility aliases for `task setup`.                                                                | No project `web/system` tree required.                                                   |
+| `task web:generate`                        | Generates layered handler/server bindings and the application importer.                                | Runs setup first; generated files are not committed.                                     |
+| `task web:build`                           | Builds the production executable and public assets in `dist/`.                                         | Go and Node.js during compilation only.                                                  |
+| `task web:asset-report`                    | Generates bindings and writes `tmp/web-assets.json`.                                                   | Runs setup first.                                                                        |
+| `task web:audit`                           | Reports public assets without detectable static references.                                            | Does not delete source files.                                                            |
+| `task web:clean`                           | Removes generated build output, bindings/imports and audit reports.                                    | Does not clear the shared toolchain cache.                                               |
+| `task run`                                 | Runs `go run ./cmd` with `APP_ENV=dev`; generates bindings when web is selected.                       | Go; Node.js when web is enabled.                                                         |
+| `task dev`                                 | Runs the server in development mode with live reload and metrics enabled.                              | Requires `air`; uses `.air.toml`.                                                        |
+| `task preview`                             | Runs the example server with `APP_ENV=prod`.                                                           | Go toolchain.                                                                            |
+| `task build`                               | Builds `dist/goserver` (with the platform executable suffix); selects web or plain-server compilation. | Set `MYELOPHONE_WEB_ENABLED=true` for web; Node.js is needed for web compilation.        |
+| `task web:build:profile`                   | Builds the standalone production web distribution with `Server-Timing` profiling enabled.              | Use only for profiling; the header exposes server timing details.                        |
+| `task profile`                             | Selects a web profiling build or a plain-server build.                                                 | Web profiling enables `Server-Timing`.                                                   |
+| `task server -- [args]`                    | Runs the executable in `dist/`, forwarding optional arguments.                                         | Run `task build` first; runs from dist; production assets resolve beside the executable. |
+| `task lint`                                | Runs the golangci-lint version pinned in `taskfile.yml`.                                               | Go toolchain; no global install needed.                                                  |
+| `task format`                              | Formats all Go packages with `go fmt ./...`.                                                           | Go toolchain.                                                                            |
+| `task vet`                                 | Runs `go vet ./...`.                                                                                   | Go toolchain.                                                                            |
+| `task vulncheck`                           | Scans Go call paths for known vulnerabilities.                                                         | Requires `govulncheck`.                                                                  |
+| `task test`                                | Runs the complete verbose test suite.                                                                  | Includes long load and external-service scenarios.                                       |
+| `task clean`                               | Clears the Go module download cache with `go clean -modcache`.                                         | The next build downloads dependencies again.                                             |
+| `task cover`                               | Runs tests with coverage, writes `coverage.out` and `coverage.html`, then tries to open the report.    | Uses `xdg-open` or `open` when available.                                                |
+| `task check-updates`                       | Shows available updates for all Go modules.                                                            | Network access.                                                                          |
+| `task update`                              | Updates dependencies with `go get -u ./...` and runs `go mod tidy`.                                    | Mutates `go.mod`/`go.sum`; review the diff.                                              |
+| `task ba`                                  | Reports struct alignment opportunities with betteralign.                                               | Requires `betteralign`; findings do not fail the task.                                   |
+| `task bafix`                               | Applies betteralign fixes.                                                                             | Mutates Go sources; requires `betteralign`.                                              |
+| `task critic`                              | Runs go-critic over all packages via `go tool go-critic check ./...`.                                  | Uses the version pinned in `go.mod`; no global install needed.                           |
+| `task osv`                                 | Recursively scans the source tree with OSV-Scanner.                                                    | Requires `osv-scanner`.                                                                  |
+| `task optimize`                            | Runs format, lint, vet, govulncheck, OSV-Scanner, go-critic, and betteralign fixes.                    | Mutates formatting/alignment; requires all analysis tools.                               |
+| `task loadtest`                            | Runs separate steady-load checks for SSR `/` (30 seconds) and JSON `/healthz` (15 seconds).            | No arguments. Start the server first; defaults to `http://127.0.0.1:8080/`.              |
+| `task loadtest:count`                      | Runs 10 million requests with up to 125 concurrent connections, without an RPS cap.                    | Requires `bombardier`. Override the request count with `N=10000`, for example.           |
+| `task analyze-web`                         | Builds, then opens the Go Size Analyzer web UI for the binary.                                         | Requires `gsa`.                                                                          |
+| `task analyze-tui`                         | Builds, then opens the Go Size Analyzer terminal UI.                                                   | Requires `gsa`.                                                                          |
+| `task analyze`                             | Builds, then runs the default Go Size Analyzer view.                                                   | Requires `gsa`.                                                                          |
+| `task tag:patch`                           | Increments the latest tag's patch component, creates the tag, and pushes it.                           | Publishing operation; requires Git remote write access and a POSIX-compatible shell.     |
+| `task tag:minor`                           | Increments minor, resets patch, creates the tag, and pushes it.                                        | Publishing operation; requires Git remote write access and a POSIX-compatible shell.     |
+| `task tag:major`                           | Increments major, resets minor/patch, creates the tag, and pushes it.                                  | Publishing operation; requires Git remote write access and a POSIX-compatible shell.     |
+| `task pprof -- <profile>`                  | Opens a local pprof web UI on `:8080` for a profile file or URL.                                       | Example: `task pprof -- ./heap.pb.gz`.                                                   |
 
 Some Taskfile commands use POSIX shell syntax. On Windows, run those commands from WSL or Git Bash when the active Task shell cannot interpret them.
+
+`task loadtest` runs natively on Windows with `bombardier` on `PATH`. It checks `/` (SSR) for 30 seconds, then `/healthz` (lightweight JSON API) for 15 seconds, without overlap or a separate warm-up. Each run reports successful RPS, client p99, the error rate, and a verdict. It uses HTTP/1.x, gzip, and a two-second client timeout. The default profile offers up to 5,000 RPS with 100 client connections. This is a test target, not a capacity claim or a definition of high load.
+
+`task loadtest:vegeta` requires `vegeta` on `PATH`. It targets `http://127.0.0.1:8080/` at 2,000 request starts per second for one minute. Override the defaults with `URL`, `RPS`, `DURATION`, and `CONCURRENCY`, for example `task loadtest:vegeta RPS=200 DURATION=10s`. Vegeta's built-in DNS cache is disabled, and workers and connections per host are each capped at 256 by default. Check `Requests → rate` and `total` in the report: if the concurrency cap is reached, the requested rate may not be achieved.
+
+Set `LOADTEST_RPS` to the expected peak plus the required headroom, and tune `LOADTEST_CONNECTIONS` for the generator. Set `LOADTEST_URL` to the SSR endpoint; `/healthz` is requested on the same origin. Set `LOADTEST_DURATION` to override the duration for both routes. These values can live in `.env` so the command still needs no arguments.
+
+Each route passes only if actual `2xx` responses per second reach 99% of the target, p99 is at most 50 ms, and HTTP/transport errors are at most 0.1% (configurable via `LOADTEST_P99_MS` and `LOADTEST_MAX_ERROR_PCT`). If HTTP responses fall short of the target, the result is inconclusive rather than proof of a server limit. The command stops at the first failure, inconclusive result, or interruption and exits nonzero. For a production capacity decision, run a longer test from a separate generator against a production-like deployment and test representative application routes; `/healthz` does not exercise a database or business logic.
 
 ### Development tools
 
 ```bash
 go install github.com/air-verse/air@latest
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
 go install golang.org/x/vuln/cmd/govulncheck@latest
 go install github.com/codesenberg/bombardier@latest
-go install github.com/go-critic/go-critic/cmd/go-critic@latest
 go install github.com/dkorunic/betteralign/cmd/betteralign@latest
-go install github.com/Zxilly/go-size-analyzer/cmd/gsa@v1.12.2
+go install github.com/Zxilly/go-size-analyzer/cmd/gsa@latest
 go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest
 go install honnef.co/go/tools/cmd/staticcheck@latest
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
 ```
+
+Use `task critic` or `go tool go-critic check ./...` instead of a globally installed go-critic v0.15.0. The project's pinned `golang.org/x/tools` version avoids spurious `sloppyTypeAssert` and `caseOrder` reports on Go 1.27.
 
 Fast compilation checks that skip the long root load/external scenarios can be run directly when needed:
 

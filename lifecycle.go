@@ -29,18 +29,30 @@ func (s *Server) shutdown(ctx context.Context, srv *http.Server, closeDependenci
 	s.workMu.Unlock()
 	done := make(chan error, 1)
 	go func() {
-		cronDone := make(chan struct{})
-		go func() {
-			defer close(cronDone)
-			if s.Cron != nil {
-				s.Cron.Stop()
+		defer func() {
+			if value := recover(); value != nil {
+				failure := capturePanic(value)
+				reportPanic(s.Logger, "shutdown", failure)
+				done <- failure
 			}
+		}()
+		cronDone := make(chan error, 1)
+		go func() {
+			if failure := catchPanic(func() {
+				if s.Cron != nil {
+					s.Cron.Stop()
+				}
+			}); failure != nil {
+				cronDone <- failure
+				return
+			}
+			cronDone <- nil
 		}()
 		err := srv.Shutdown(ctx)
 		if err != nil {
 			_ = srv.Close()
 		}
-		<-cronDone
+		err = errors.Join(err, <-cronDone)
 		s.backgroundWg.Wait()
 		if ownedCache != nil {
 			err = errors.Join(err, ownedCache.Close())

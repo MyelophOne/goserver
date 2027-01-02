@@ -13,9 +13,9 @@ import (
 var ctxStreamKey = &struct{}{}
 
 type SSEEvent struct {
+	Data  any
 	ID    string
 	Event string
-	Data  any
 	Retry int
 }
 
@@ -191,13 +191,14 @@ func (s *ResponseStream) WriteJSONArrayItem(v any) error {
 		return fmt.Errorf("failed to marshal JSON array item: %w", err)
 	}
 
-	if !s.arrayStarted {
+	switch {
+	case !s.arrayStarted:
 		buf.WriteByte('[')
 		s.arrayStarted = true
 		s.arrayFirstWritten = true
-	} else if !s.arrayFirstWritten {
+	case !s.arrayFirstWritten:
 		s.arrayFirstWritten = true
-	} else {
+	default:
 		buf.WriteByte(',')
 	}
 	buf.Write(jsonData)

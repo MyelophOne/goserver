@@ -3,18 +3,18 @@ package systemlogic
 import (
 	"strings"
 
-	. "github.com/myelophone/goserver/web/runtime"
+	"github.com/myelophone/goserver/web/runtime"
 )
 
-type ViewSocialBarData struct{ Noop }
-type ViewSocialBarItemData struct{ Noop }
+type ViewSocialBarData struct{ runtime.Noop }
+type ViewSocialBarItemData struct{ runtime.Noop }
 
-func (ViewSocialBarData) Render(_ *Context, props Props) (Data, error) {
+func (ViewSocialBarData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
 	size := normalizeIconSize(strings.TrimSpace(props.String("size")))
 	if size == "" {
 		size = "24px"
 	}
-	return Data{
+	return runtime.Data{
 		"socialBarClasses":   strings.TrimSpace(props.String("class")),
 		"socialBarStyle":     "--view-social-bar-size:" + size + ";--view-social-bar-gap:" + socialBarGap(props.String("gap")),
 		"socialBarVariant":   buttonOption(props.String("variant"), "simple", "simple", "colored", "circle", "solid", "glass"),
@@ -23,8 +23,8 @@ func (ViewSocialBarData) Render(_ *Context, props Props) (Data, error) {
 	}, nil
 }
 
-func (ViewSocialBarItemData) Render(_ *Context, props Props) (Data, error) {
-	return Data{
+func (ViewSocialBarItemData) Render(_ *runtime.Context, props runtime.Props) (runtime.Data, error) {
+	return runtime.Data{
 		"socialItemName":       strings.TrimSpace(props.String("name")),
 		"socialItemTo":         strings.TrimSpace(props.String("to")),
 		"socialItemLabel":      defaultString(strings.TrimSpace(props.String("label")), "Social link"),
